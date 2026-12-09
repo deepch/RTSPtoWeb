@@ -126,10 +126,20 @@ func TestH265ReachesMuxers(t *testing.T) {
 		t.Fatalf("codec %s", codec.Type())
 	}
 	nal := []byte{0x26, 0x01, 0xaf, 0x11, 0x22}
-	pkts := []av.Packet{
-		{IsKeyFrame: true, Data: avcc(nal), Time: 0, Duration: 40 * time.Millisecond},
-		{Data: avcc([]byte{0x02, 0x01, 0xd0, 0x44}), Time: 40 * time.Millisecond, Duration: 40 * time.Millisecond},
-		{IsKeyFrame: true, Data: avcc(nal), Time: 80 * time.Millisecond, Duration: 40 * time.Millisecond},
+	pnal := []byte{0x02, 0x01, 0xd0, 0x44}
+	// format/mse emits a fragment only after more than five samples.
+	pkts := make([]av.Packet, 8)
+	for i := range pkts {
+		data := pnal
+		if i%4 == 0 {
+			data = nal
+		}
+		pkts[i] = av.Packet{
+			IsKeyFrame: i%4 == 0,
+			Data:       avcc(data),
+			Time:       time.Duration(i) * 40 * time.Millisecond,
+			Duration:   40 * time.Millisecond,
+		}
 	}
 	s, hs := newHTTP(t, demoBody("", "", false, true, false, ""))
 	s.gather = -1
@@ -169,13 +179,35 @@ func TestH265ReachesMuxers(t *testing.T) {
 		if br != nil {
 			rd = br
 		}
-		payload, op, err := wsutil.ReadServerData(wsConn{Reader: rd, Writer: conn})
-		if err != nil {
-			t.Fatal(err)
+		var sawText, sawInit bool
+		for i := 0; i < 4; i++ {
+			payload, op, err := wsutil.ReadServerData(wsConn{Reader: rd, Writer: conn})
+			if err != nil {
+				t.Fatalf("mse read text=%v init=%v: %v", sawText, sawInit, err)
+			}
+			if i == 0 {
+				if op != ws.OpText || !bytesHas(payload, "hev1") {
+					t.Fatalf("mse text %v %q", op, payload)
+				}
+				sawText = true
+				continue
+			}
+			if op != ws.OpBinary {
+				t.Fatalf("mse binary %v %q", op, payload)
+			}
+			if i == 1 {
+				if !bytesHas(payload, "ftyp") {
+					t.Fatalf("mse init %q", payload)
+				}
+				sawInit = true
+				continue
+			}
+			if !bytesHas(payload, "moof") {
+				t.Fatalf("mse fragment has no moof, len %d", len(payload))
+			}
+			return
 		}
-		if op != ws.OpText || !bytesHas(payload, "hev1") {
-			t.Fatalf("mse text %v %q", op, payload)
-		}
+		t.Fatal("mse init without moof")
 	})
 
 	t.Run("hlsll", func(t *testing.T) {
