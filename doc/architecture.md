@@ -1,7 +1,7 @@
 # Architecture
 
 How RTSPtoWeb keeps one camera session per channel and fans it out to
-MSE, WebRTC, HLS, HLS-LL, an MP4 recording, and the RTSP server. Setup
+MSE, WebRTC, HLS, HLS-LL, and an MP4 recording. Setup
 is in the [guide](guide.md).
 
 The dependency is `github.com/deepch/vdk` **v0.0.34**. Timeouts and
@@ -48,7 +48,6 @@ flowchart LR
         hls["HLS<br/>format/ts"]
         ll["HLS-LL<br/>format/hls"]
         mp4["MP4 recording<br/>format/mp4"]
-        rtsp["RTSP server<br/>in the application"]
     end
 
     cam0["camera"] -- "rtsp, rtsps, or rtmp" --> h0
@@ -58,7 +57,6 @@ flowchart LR
     q0 --> hls
     q0 --> ll
     q0 --> mp4
-    q0 --> rtsp
 ```
 
 The relay name is the stream id plus the channel id. `demo` channel `0`
@@ -92,9 +90,9 @@ there.
 
 | Piece | Owns | Does not own |
 |---|---|---|
-| `av/relay` | the source session, reconnect, on-demand, the GOP queue (`av/pubsub`), fan-out of `av.Packet` | HTTP, the RTSP server, muxers |
-| `format/rtsp` | the RTSP and RTSPS client inside `relay.DialRTSP` | the RTSP server |
-| the application | `config.json`, HTTP, classic HLS segments, the RTSP server, the RTMP source | the GOP queue |
+| `av/relay` | the source session, reconnect, on-demand, the GOP queue (`av/pubsub`), fan-out of `av.Packet` | HTTP, muxers |
+| `format/rtsp` | the RTSP and RTSPS client inside `relay.DialRTSP` | reconnect and fan-out |
+| the application | `config.json`, HTTP, classic HLS segments, the RTMP source | the GOP queue |
 | `format/webrtcv4` | one WebRTC peer | the camera session |
 | `format/mse` | one MSE websocket | the camera session |
 | `format/ts` | MPEG-TS bytes for classic HLS | the playlist, the segment clock |
@@ -103,7 +101,8 @@ there.
 | `format/rtmp` | the RTMP client, behind an application `relay.Source` | reconnect and fan-out |
 
 `DialRTSP` uses `format/rtsp`. It does not use `format/rtspv2`. There is
-no raw RTP and no `OutgoingProxy`.
+no raw RTP and no `OutgoingProxy`. vdk v0.0.34 has no RTSP server that
+this process calls.
 
 Source URLs:
 
@@ -154,18 +153,6 @@ so the application cannot rewrite the playlist to the old paths.
 
 MP4 recording is `format/mp4`. It subscribes like any other viewer and
 writes a file. It is not the HLS muxer.
-
-### RTSP server
-
-The RTSP server stays in the application. It answers OPTIONS, DESCRIBE,
-SETUP, PLAY, and TEARDOWN. SETUP accepts interleaved TCP only.
-Anything else gets 461.
-
-SDP and RTP are built from `av.CodecData` and `av.Packet`.
-
-`format/rtspv2.Server` is a stub: `WritePacket` and `handleConn` are
-empty. `format/rtspv2.Proxy` only writes the original interleaved
-bytes, which relay does not provide. Neither is used.
 
 ## Timeouts
 
