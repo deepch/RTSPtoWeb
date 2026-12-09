@@ -210,7 +210,7 @@ ice_candidates        addresses to advertise for WebRTC
 webrtc_port_min       first UDP port for WebRTC (this binary)
 webrtc_port_max       last UDP port for WebRTC (this binary)
 webrtc_port           one UDP and TCP port (relay-based server only)
-rtsp_port             RTSP server listen address, for example :5541
+rtsp_port             the process does not listen on it
 token.enable          ask token.backend before playback
 token.backend         URL that returns {"status":"1"} or {"status":"0"}
 ```
@@ -270,6 +270,8 @@ through RemoteAuthorization.
   }
 }
 ```
+
+The process does not listen on `rtsp_port`.
 
 `front-door` stays connected and opens at once. `garage` connects only
 while someone watches.
@@ -381,12 +383,7 @@ is available starting with vdk v0.0.34, including MSE, HLS, and MP4.
 { "server": { "token": { "enable": true, "backend": "http://127.0.0.1/file.php" } } }
 ```
 
-`file.php` returns JSON `{"status":"1"}` or `{"status":"0"}`. The RTSP
-server then expects the token on the URL:
-
-```text
-rtsp://127.0.0.1:5541/demo/0?token=you_key
-```
+`file.php` returns JSON `{"status":"1"}` or `{"status":"0"}`.
 
 ## The web UI
 
@@ -534,7 +531,6 @@ before the next dial. Any packet keeps that session up. Details are in
 | picture without audio | `audio` is false | `"audio": true`. G.711 (PCMA and PCMU) is available starting with vdk v0.0.34, including MSE, HLS, and MP4 |
 | H.265 / HEVC does not play | the viewer skipped a codec vdk v0.0.34 already muxes | MSE, HLS, HLS-LL, MP4 recording, and WebRTC when the offer includes H265 must show it. A browser offer without H265 has no WebRTC video. There is no RTSP server. The dependency stays `github.com/deepch/vdk` v0.0.34 and that repository is not changed. |
 | WebRTC works on the LAN and fails from the internet | media does not use the HTTP port | `webrtc_port_min` / `webrtc_port_max` and `ice_candidates` on this binary; `webrtc_port` on the relay-based server |
-| an RTSP client gets 461 | the RTSP server accepts interleaved TCP only | request `RTP/AVP/TCP` with `interleaved` |
 | black picture, audio fine | the browser cannot decode the profile (4:4:4, 10-bit) | H.264 4:2:0; ffmpeg: `-pix_fmt yuv420p` |
 | stutter, frames out of order | B-frames | turn off B-frames on the camera; ffmpeg: `-bf 0` |
 
