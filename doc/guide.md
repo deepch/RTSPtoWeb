@@ -532,7 +532,7 @@ before the next dial. Any packet keeps that session up. Details are in
 | long wait before the first picture | on-demand session plus a long GOP | `on_demand` false, or an I-frame interval of 1–2 s |
 | on the relay-based server, the session drops and dials again about 20 s after the camera goes quiet | silence timeout: no packet arrived | the camera has to keep sending packets; the next dial waits 1 s |
 | picture without audio | `audio` is false | `"audio": true`. G.711 (PCMA and PCMU) is available starting with vdk v0.0.34, including MSE, HLS, and MP4 |
-| H.265 / HEVC does not play | H.265 is not in this version of RTSPtoWeb | use H.264. The dependency stays `github.com/deepch/vdk` v0.0.34, and that repository is not changed |
+| H.265 / HEVC does not play | the viewer skipped a codec vdk v0.0.34 already muxes | MSE, HLS, HLS-LL, MP4 recording, and WebRTC when the offer includes H265 must show it. A browser offer without H265 has no WebRTC video. There is no RTSP server. The dependency stays `github.com/deepch/vdk` v0.0.34 and that repository is not changed. |
 | WebRTC works on the LAN and fails from the internet | media does not use the HTTP port | `webrtc_port_min` / `webrtc_port_max` and `ice_candidates` on this binary; `webrtc_port` on the relay-based server |
 | an RTSP client gets 461 | the RTSP server accepts interleaved TCP only | request `RTP/AVP/TCP` with `interleaved` |
 | black picture, audio fine | the browser cannot decode the profile (4:4:4, 10-bit) | H.264 4:2:0; ffmpeg: `-pix_fmt yuv420p` |
