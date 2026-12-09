@@ -17,9 +17,9 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # Legacy root files are not gofmt-clean and do not fail the build.
-      # Any other file does, including a file under internal/ whose base name
-      # matches a legacy pattern.
+      # These fifteen legacy root files are not gofmt-clean and do not fail
+      # the build. Any other path does, including a new root file and any
+      # file under internal/.
       - name: Format
         run: |
           unformatted=$(gofmt -l .)
@@ -31,7 +31,7 @@ jobs:
                 printf '%s\n' "$f"
                 fail=1
                 ;;
-              apiHTTP*.go|hls*.go|serverRTSP.go|storage*.go|streamCore.go|supportFunc.go)
+              apiHTTPChannel.go|apiHTTPHLSLL.go|apiHTTPMSE.go|apiHTTPStream.go|apiHTTPWebRTC.go|hlsFragment.go|hlsMuxer.go|hlsSegment.go|serverRTSP.go|storageClient.go|storageConfig.go|storageServer.go|storageStream.go|streamCore.go|supportFunc.go)
                 ;;
               *)
                 printf '%s\n' "$f"
