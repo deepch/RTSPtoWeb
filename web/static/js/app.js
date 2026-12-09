@@ -2,9 +2,6 @@
 (() => {
   const page = document.body.dataset.page || '';
   const ICE = [{ urls: ['stun:stun.l.google.com:19302'] }];
-  // config.json in the repository ships these demo credentials. The HTML
-  // pages are public; add, edit, and delete are behind HTTP basic auth.
-  const demoAuth = 'Basic ' + btoa('demo:demo');
 
   const logBox = () => document.getElementById('log');
   const log = (msg) => {
@@ -392,15 +389,14 @@
   };
 
   async function api(method, path, payload) {
-    const headers = { Authorization: demoAuth };
-    const init = { method, headers };
+    const init = { method };
     if (payload != null) {
-      headers['Content-Type'] = 'application/json';
+      init.headers = { 'Content-Type': 'application/json' };
       init.body = JSON.stringify(payload);
     }
     const res = await fetch(path, init);
     const text = await res.text();
-    if (res.status === 401) throw new Error('The server refused the demo login (demo / demo).');
+    if (res.status === 401) throw new Error('Sign in is required.');
     try {
       const data = JSON.parse(text);
       if (!res.ok && data.status == null) return { status: 0, payload: text || res.statusText };
