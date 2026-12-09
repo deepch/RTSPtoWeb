@@ -301,7 +301,6 @@ func TestRenameDoesNotRestartHub(t *testing.T) {
 func TestSaveRoundTrip(t *testing.T) {
 	d := newDialer(t)
 	body := `{
-		"nope": true,
 		"server": {
 			"debug": true,
 			"log_level": "warning",
@@ -325,8 +324,7 @@ func TestSaveRoundTrip(t *testing.T) {
 			"ice_candidates": ["127.0.0.1:5000"],
 			"token": {"enable": true, "backend": "http://127.0.0.1/auth"},
 			"webrtc_port_min": 40000,
-			"webrtc_port_max": 40010,
-			"defaults": {"audio": true}
+			"webrtc_port_max": 40010
 		},
 		"channel_defaults": {"audio": true, "on_demand": true},
 		"streams": {
@@ -340,8 +338,8 @@ func TestSaveRoundTrip(t *testing.T) {
 		}
 	}`
 	cat, path := openBody(t, body, d.dial)
-	if len(cat.Warnings()) == 0 {
-		t.Fatal("expected unknown-key warnings")
+	if len(cat.Warnings()) != 0 {
+		t.Fatalf("warnings %v", cat.Warnings())
 	}
 	before := cat.Config()
 	if err := cat.Save(); err != nil {
@@ -351,7 +349,7 @@ func TestSaveRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "http_dir") || strings.Contains(string(raw), "http_debug") || strings.Contains(string(raw), "nope") || strings.Contains(string(raw), `"defaults"`) {
+	if strings.Contains(string(raw), "http_dir") || strings.Contains(string(raw), "http_debug") {
 		t.Fatalf("saved keys the reader does not store: %s", raw)
 	}
 	if strings.Contains(string(raw), "cam%2F1") {
@@ -382,26 +380,82 @@ func TestSaveRoundTrip(t *testing.T) {
 	}
 }
 
-func TestSaveRepositoryConfig(t *testing.T) {
-	src := filepath.Join("..", "..", "config.json")
-	data, err := os.ReadFile(src)
-	if err != nil {
-		t.Fatal(err)
+func TestOpenRejectsAnyWarning(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "unknown root", body: `{"nope": true}`, want: "nope"},
+		{name: "auth typo", body: `{"server":{"http_authen": true}}`, want: "http_authen"},
+		{name: "verify typo", body: `{"streams":{"s":{"channels":{"0":{"url":"rtsp://127.0.0.1/a","on_demand":true,"insecure_skip_verfy":true}}}}}`, want: "insecure_skip_verfy"},
+		{name: "server defaults", body: `{"server":{"defaults":{"audio":true}}}`, want: "server.defaults"},
 	}
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatal(err)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, []byte(tc.body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cat, err := Open(path, nil)
+			if cat != nil {
+				cat.Close()
+			}
+			if !errors.Is(err, ErrConfigWarning) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err %v", err)
+			}
+		})
 	}
+
+	cat, err := Open(filepath.Join("..", "..", "config.json"), nil)
+	if cat != nil {
+		cat.Close()
+	}
+	if !errors.Is(err, ErrConfigWarning) || !strings.Contains(err.Error(), "server.defaults") {
+		t.Fatalf("repository config err %v", err)
+	}
+}
+
+func TestReloadRejectsWarnings(t *testing.T) {
 	d := newDialer(t)
-	cat, err := Open(path, d.dial)
-	if err != nil {
+	cat, path := openBody(t, `{"streams":{"s":{"channels":{"a":{"url":"rtsp://127.0.0.1/a","audio":true}}}}}`, d.dial)
+	eventually(t, "dial", func() bool { return d.count() == 1 })
+	src := d.sources()[0]
+	if err := os.WriteFile(path, []byte(`{"server":{"http_authen":true}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(cat.Close)
-	before := cat.Config()
+	if err := cat.Reload(); !errors.Is(err, ErrConfigWarning) {
+		t.Fatalf("reload %v", err)
+	}
+	if src.closed.Load() {
+		t.Fatal("warning stopped the running hub")
+	}
+	if _, ok := cat.Relay("s", "a"); !ok {
+		t.Fatal("channel gone")
+	}
+	if cat.Config().Streams["s"].Channels["a"].URL != "rtsp://127.0.0.1/a" {
+		t.Fatal("config was replaced")
+	}
+}
+
+func TestURLQueryIsPreserved(t *testing.T) {
+	const raw = "rtsp://user:pass@host/cam/realmonitor?channel=7&subtype=0"
+	d := newDialer(t)
+	cat, path := openBody(t, `{
+		"streams": {"s": {"channels": {"0": {"url": "`+raw+`", "on_demand": true}}}}
+	}`, d.dial)
+	if got := cat.Config().Streams["s"].Channels["0"].URL; got != raw {
+		t.Fatalf("loaded %q", got)
+	}
 	if err := cat.Save(); err != nil {
 		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(saved), `\u0026`) || !strings.Contains(string(saved), "channel=7&subtype=0") {
+		t.Fatalf("url was escaped or cut: %s", saved)
 	}
 	got, warnings, err := config.Load(path)
 	if err != nil {
@@ -410,8 +464,65 @@ func TestSaveRepositoryConfig(t *testing.T) {
 	if len(warnings) != 0 {
 		t.Fatalf("warnings %v", warnings)
 	}
-	if !reflect.DeepEqual(got.Server, before.Server) || !reflect.DeepEqual(got.Streams, before.Streams) || !reflect.DeepEqual(got.ChannelDefaults, before.ChannelDefaults) {
-		t.Fatalf("repository round trip\n got %+v\n want %+v", got, before)
+	if got.Streams["s"].Channels["0"].URL != raw {
+		t.Fatalf("reloaded %q", got.Streams["s"].Channels["0"].URL)
+	}
+}
+
+func TestSaveWritesTheLoadedPath(t *testing.T) {
+	const body = `{"streams":{"s":{"channels":{"0":{"url":"rtsp://127.0.0.1/a","on_demand":true}}}}}`
+	const next = "rtsp://user:pass@host/cam/realmonitor?channel=7&subtype=0"
+
+	t.Run("absolute", func(t *testing.T) {
+		dir := t.TempDir()
+		loaded := filepath.Join(dir, "etc", "server", "config.json")
+		if err := os.MkdirAll(filepath.Dir(loaded), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(loaded, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		work := t.TempDir()
+		t.Chdir(work)
+		assertSavedAwayFromWorkdir(t, loaded, work, next)
+	})
+
+	t.Run("relative", func(t *testing.T) {
+		root := t.TempDir()
+		rel := filepath.Join("etc", "server", "config.json")
+		loaded := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(loaded), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(loaded, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(root)
+		assertSavedAwayFromWorkdir(t, rel, root, next)
+	})
+}
+
+func assertSavedAwayFromWorkdir(t *testing.T, openPath, work, next string) {
+	t.Helper()
+	cat, err := Open(openPath, newDialer(t).dial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cat.Close)
+	ch := cat.Config().Streams["s"].Channels["0"]
+	ch.URL = next
+	if err := cat.PutChannel("s", "0", ch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(work, "config.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("wrote config.json into the process directory")
+	}
+	saved, err := os.ReadFile(openPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(saved), `\u0026`) || !strings.Contains(string(saved), "channel=7&subtype=0") {
+		t.Fatalf("loaded path was not updated intact: %s", saved)
 	}
 }
 

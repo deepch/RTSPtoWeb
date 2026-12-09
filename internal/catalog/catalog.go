@@ -9,7 +9,8 @@
 // The JSON document and the channel URL keep the stream id and the channel
 // id separate.
 //
-// This package is not called from main.
+// Open and Reload refuse a file that has any warning. An unknown key is an
+// error, not a log line. This package is not called from main.
 package catalog
 
 import (
@@ -17,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,6 +42,9 @@ var (
 	ErrNotFound        = errors.New("stream not found")
 	ErrChannelNotFound = errors.New("channel not found")
 	ErrEmptyID         = errors.New("empty stream or channel id")
+	// ErrConfigWarning means the file parsed, but a key is unknown.
+	// The catalog does not start on that file.
+	ErrConfigWarning = errors.New("config warning")
 )
 
 // Catalog is the in-memory config and one relay hub per channel.
@@ -63,23 +68,24 @@ type running struct {
 }
 
 // Open reads path and starts a hub for every channel.
+// A warning, including an unknown key, is an error and no hub is started.
+// Later saves write to path, not to the process working directory.
 func Open(path string, dial relay.Dialer) (*Catalog, error) {
 	if dial == nil {
 		dial = source.Dial
 	}
-	cfg, warnings, err := config.Load(path)
+	cfg, err := readConfig(path)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Catalog{
-		path:     path,
-		dial:     dial,
-		cfg:      cfg,
-		warnings: append([]config.Warning(nil), warnings...),
-		root:     ctx,
-		cancel:   cancel,
-		hubs:     map[string]map[string]*running{},
+		path:   path,
+		dial:   dial,
+		cfg:    cfg,
+		root:   ctx,
+		cancel: cancel,
+		hubs:   map[string]map[string]*running{},
 	}
 	if err := c.startAll(); err != nil {
 		c.stopAll()
@@ -109,6 +115,7 @@ func (c *Catalog) Config() config.Config {
 }
 
 // Warnings returns the warnings from the last successful load.
+// A successful load has none: any warning refuses the file.
 func (c *Catalog) Warnings() []config.Warning {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -241,21 +248,22 @@ func (c *Catalog) DeleteChannel(streamID, channelID string) error {
 	return nil
 }
 
-// Reload reads the file again. A broken file leaves the running hubs in place.
-// A good file cancels every channel, waits, and starts hubs from the new document.
+// Reload reads the file again. A broken file, or one with a warning, leaves
+// the running hubs in place. A good file cancels every channel, waits, and
+// starts hubs from the new document.
 func (c *Catalog) Reload() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.alive(); err != nil {
 		return err
 	}
-	cfg, warnings, err := config.Load(c.path)
+	cfg, err := readConfig(c.path)
 	if err != nil {
 		return err
 	}
 	c.stopAll()
 	c.cfg = cfg
-	c.warnings = append([]config.Warning(nil), warnings...)
+	c.warnings = nil
 	return c.startAll()
 }
 
@@ -275,6 +283,30 @@ func (c *Catalog) alive() error {
 		return fmt.Errorf("catalog: %w", ErrClosed)
 	}
 	return nil
+}
+
+// readConfig loads path. Any warning is an error, so a typo such as
+// http_authen or insecure_skip_verfy does not start the catalog.
+func readConfig(path string) (config.Config, error) {
+	cfg, warnings, err := config.Load(path)
+	if err != nil {
+		return config.Config{}, err
+	}
+	if err := rejectWarnings(warnings); err != nil {
+		return config.Config{}, err
+	}
+	return cfg, nil
+}
+
+func rejectWarnings(warnings []config.Warning) error {
+	if len(warnings) == 0 {
+		return nil
+	}
+	parts := make([]string, len(warnings))
+	for i, w := range warnings {
+		parts[i] = w.String()
+	}
+	return fmt.Errorf("catalog: %s: %w", strings.Join(parts, "; "), ErrConfigWarning)
 }
 
 func checkIDs(streamID, channelID string) error {
