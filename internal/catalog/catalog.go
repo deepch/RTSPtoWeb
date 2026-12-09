@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -68,19 +69,24 @@ type running struct {
 }
 
 // Open reads path and starts a hub for every channel.
-// A warning, including an unknown key, is an error and no hub is started.
-// Later saves write to path, not to the process working directory.
+// path is stored absolute, so a later change of directory still writes
+// that file. A warning, including an unknown key, is an error and no hub
+// is started. Later saves write to path, not to the process working directory.
 func Open(path string, dial relay.Dialer) (*Catalog, error) {
 	if dial == nil {
 		dial = source.Dial
 	}
-	cfg, err := readConfig(path)
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: path: %w", err)
+	}
+	cfg, err := readConfig(abs)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Catalog{
-		path:   path,
+		path:   abs,
 		dial:   dial,
 		cfg:    cfg,
 		root:   ctx,

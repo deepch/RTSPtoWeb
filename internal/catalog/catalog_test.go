@@ -526,6 +526,65 @@ func assertSavedAwayFromWorkdir(t *testing.T, openPath, work, next string) {
 	}
 }
 
+func TestOpenWritesOriginalFileAfterChdir(t *testing.T) {
+	root := t.TempDir()
+	rel := filepath.Join("etc", "server", "config.json")
+	loaded := filepath.Join(root, rel)
+	if err := os.MkdirAll(filepath.Dir(loaded), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"streams":{"s":{"channels":{"0":{"url":"rtsp://127.0.0.1/a","on_demand":true}}}}}`
+	if err := os.WriteFile(loaded, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	cat, err := Open(rel, newDialer(t).dial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cat.Close)
+
+	other := t.TempDir()
+	t.Chdir(other)
+	if err := cat.PutStream("s", "after-chdir"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(saved), "after-chdir") {
+		t.Fatalf("original file was not updated: %s", saved)
+	}
+	if _, err := os.Stat(filepath.Join(other, rel)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("wrote relative to the new directory")
+	}
+}
+
+func TestWriteKeepsPrivateMode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	body := []byte(`{"streams":{"s":{"channels":{"0":{"url":"rtsp://127.0.0.1/a","on_demand":true}}}}}`)
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := Open(path, newDialer(t).dial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cat.Close)
+	if err := cat.PutStream("s", "renamed"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %#o", st.Mode().Perm())
+	}
+}
+
 func TestPutChannelPersistsOverride(t *testing.T) {
 	d := newDialer(t)
 	cat, path := openBody(t, `{

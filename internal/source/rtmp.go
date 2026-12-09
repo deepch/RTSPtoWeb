@@ -28,28 +28,53 @@ const (
 )
 
 // Dial opens cfg.URL. It is a relay.Dialer.
+// Errors name the scheme and host, never the raw URL: a password may sit in
+// the userinfo, and url.Error quotes the original string.
 func Dial(cfg relay.Config) (relay.Source, error) {
 	u, err := url.Parse(cfg.URL)
 	if err != nil {
-		return nil, fmt.Errorf("source: parse url: %w", err)
+		return nil, parseErr(err)
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "rtmp":
 		return dialRTMP(cfg)
 	case "rtsp", "rtsps":
-		return relay.DialRTSP(cfg)
+		return dialRTSP(cfg)
 	default:
 		if u.Scheme == "" {
-			return nil, fmt.Errorf("source: url %q has no scheme", cfg.URL)
+			return nil, errors.New("source: url has no scheme")
 		}
 		return nil, fmt.Errorf("source: unsupported scheme %q", u.Scheme)
 	}
 }
 
+// parseErr reports a parse failure without the raw URL.
+// url.Error.Error includes that string, so it is not wrapped.
+func parseErr(err error) error {
+	reason := "invalid url"
+	var ue *url.Error
+	if errors.As(err, &ue) && ue.Err != nil {
+		reason = ue.Err.Error()
+		if ue.URL != "" && strings.Contains(reason, ue.URL) {
+			reason = "invalid url"
+		}
+	}
+	return fmt.Errorf("source: parse url: %s", reason)
+}
+
+func dialRTSP(cfg relay.Config) (relay.Source, error) {
+	src, err := relay.DialRTSP(cfg)
+	if err != nil {
+		// DialRTSP formats the URL with url.Redacted, which keeps the query.
+		return nil, dialErr("rtsp", cfg.URL, err)
+	}
+	return src, nil
+}
+
 func dialRTMP(cfg relay.Config) (relay.Source, error) {
 	conn, err := rtmp.DialTimeout(cfg.URL, dialTimeout)
 	if err != nil {
-		return nil, fmt.Errorf("source: rtmp %s: %w", redact(cfg.URL), err)
+		return nil, dialErr("rtmp", cfg.URL, err)
 	}
 
 	type result struct {
@@ -72,7 +97,7 @@ func dialRTMP(cfg relay.Config) (relay.Source, error) {
 	}
 	if r.err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("source: rtmp %s: %w", redact(cfg.URL), r.err)
+		return nil, dialErr("rtmp", cfg.URL, r.err)
 	}
 
 	codecs, remap := filterAudio(r.codecs, cfg.DisableAudio)
@@ -167,10 +192,120 @@ func (s *rtmpSource) Close() {
 	})
 }
 
+// dialErr attaches a location with no userinfo and no query.
+// An error whose text still contains either is not wrapped: Error would
+// keep that text, and the hub logs it with %v.
+func dialErr(kind, raw string, err error) error {
+	loc := redact(raw)
+	if cause, ok := cleanCause(err, raw); ok {
+		return fmt.Errorf("source: %s %s: %w", kind, loc, cause)
+	}
+	msg := scrub(err.Error(), raw)
+	if msg == "" || leaks(msg, raw) {
+		msg = "dial failed"
+	}
+	return fmt.Errorf("source: %s %s: %s", kind, loc, msg)
+}
+
+// cleanCause returns the first error in the chain whose text has no
+// userinfo and no query. The caller may wrap that error.
+func cleanCause(err error, raw string) (error, bool) {
+	for err != nil {
+		if !leaks(err.Error(), raw) {
+			return err, true
+		}
+		err = errors.Unwrap(err)
+	}
+	return nil, false
+}
+
+func leaks(msg, raw string) bool {
+	if raw != "" && strings.Contains(msg, raw) {
+		return true
+	}
+	for _, part := range secretParts(raw) {
+		if part != "" && strings.Contains(msg, part) {
+			return true
+		}
+	}
+	return false
+}
+
+func scrub(msg, raw string) string {
+	parts := secretParts(raw)
+	if raw != "" {
+		parts = append(parts, raw)
+	}
+	if u, err := url.Parse(raw); err == nil && u.RawQuery != "" {
+		parts = append(parts, "?"+u.RawQuery)
+	}
+	slices.SortFunc(parts, func(a, b string) int { return len(b) - len(a) })
+	seen := map[string]bool{}
+	for _, part := range parts {
+		if part == "" || seen[part] {
+			continue
+		}
+		seen[part] = true
+		msg = strings.ReplaceAll(msg, part, "")
+	}
+	return strings.TrimSpace(msg)
+}
+
+// secretParts lists strings an error must not keep: userinfo, the password,
+// the query, and url.Redacted (username and query included).
+func secretParts(raw string) []string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	if u.User != nil {
+		if s := u.User.String(); s != "" {
+			out = append(out, s)
+		}
+		if pass, ok := u.User.Password(); ok && pass != "" {
+			out = append(out, pass)
+			if name := u.User.Username(); name != "" {
+				out = append(out, name+":xxxxx")
+			}
+		}
+	}
+	if u.RawQuery != "" {
+		out = append(out, u.RawQuery)
+		if q, qerr := url.ParseQuery(u.RawQuery); qerr == nil {
+			for _, vals := range q {
+				for _, v := range vals {
+					if v != "" {
+						out = append(out, v)
+					}
+				}
+			}
+		}
+	}
+	if u.Fragment != "" {
+		out = append(out, u.Fragment)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		if redacted := u.Redacted(); redacted != "" {
+			out = append(out, redacted)
+		}
+	}
+	return out
+}
+
+// redact is a URL safe to put in an error or a log line.
 func redact(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return "rtmp URL"
+		return "url"
 	}
-	return u.Redacted()
+	u.User = nil
+	u.RawQuery = ""
+	u.Fragment = ""
+	u.ForceQuery = false
+	s := u.String()
+	if s == "" {
+		return "url"
+	}
+	return s
 }
