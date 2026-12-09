@@ -135,6 +135,10 @@ Open <http://127.0.0.1:8083>.
 A channel URL is `rtsp://`, `rtsps://`, or `rtmp://`. Any other scheme
 is an error.
 
+A camera URL that contains `?` or `&` is stored as-is in the JSON
+string. Do not strip or encode the query. A Dahua URL keeps
+`?channel=1&subtype=0`.
+
 Credentials go in the URL. Percent-encode special characters in the
 password: `@` → `%40`, `:` → `%3A`, `#` → `%23`, `/` → `%2F`.
 
@@ -192,7 +196,7 @@ http_dir              directory of the demo files (web)
 http_port             HTTP listen address, for example :8083
 http_login            basic-auth user
 http_password         basic-auth password
-http_auth             also require that login for the demo pages
+http_auth             protects management, not playback
 https                 listen with TLS
 https_port            TLS listen address
 https_cert            certificate file
@@ -223,6 +227,10 @@ insecure_skip_verify  rtsps: accept any certificate
 udp                   RTP over UDP (relay-based server only, default false)
 status                stored channel status
 ```
+
+`http_auth` protects management, not playback, unless `token` is
+enabled. Playback stays open when `token.enable` is false. Set
+`http_login` and `http_password` with `http_auth`.
 
 ### Home LAN
 
@@ -356,7 +364,8 @@ This binary reads these keys:
 
 ### Cameras without useful audio
 
-`audio` false leaves the audio track out:
+`audio` false leaves the audio track out. G.711 audio (PCMA and PCMU)
+is available starting with vdk v0.0.34, including MSE, HLS, and MP4.
 
 ```json
 { "streams": { "yard": { "channels": { "0": { "url": "rtsp://...", "audio": false } } } } }
@@ -455,7 +464,8 @@ journalctl -u rtsptoweb -f
 The process exits on `SIGINT` or `SIGTERM`.
 
 Set `http_login` and `http_password` before the port is reachable.
-`http_auth` true also covers the demo pages. Built-in TLS is `https`
+`http_auth` protects management, not playback, unless `token.enable`
+is true. Built-in TLS is `https`
 true, plus `https_cert` and `https_key`, or `https_auto_tls` with
 `https_auto_tls_name`.
 
@@ -512,7 +522,8 @@ before the next dial. Any packet keeps that session up. Details are in
 | the channel stays offline until somebody opens it | `on_demand` is true | set `on_demand` false to keep the session up |
 | long wait before the first picture | on-demand session plus a long GOP | `on_demand` false, or an I-frame interval of 1–2 s |
 | on the relay-based server, the session drops and dials again about 20 s after the camera goes quiet | silence timeout: no packet arrived | the camera has to keep sending packets; the next dial waits 1 s |
-| picture without audio in the browser | `audio` is false, or the browser cannot play the codec (AAC is the usual one for MSE and HLS; WebRTC also plays 8 kHz PCMA/PCMU) | `"audio": true`, or a codec the player accepts |
+| picture without audio | `audio` is false | `"audio": true`. G.711 (PCMA and PCMU) is available starting with vdk v0.0.34, including MSE, HLS, and MP4 |
+| H.265 / HEVC does not play | H.265 is not in this version of RTSPtoWeb | use H.264. The dependency stays `github.com/deepch/vdk` v0.0.34, and that repository is not changed |
 | WebRTC works on the LAN and fails from the internet | media does not use the HTTP port | `webrtc_port_min` / `webrtc_port_max` and `ice_candidates` on this binary; `webrtc_port` on the relay-based server |
 | an RTSP client gets 461 | the RTSP server accepts interleaved TCP only | request `RTP/AVP/TCP` with `interleaved` |
 | black picture, audio fine | the browser cannot decode the profile (4:4:4, 10-bit) | H.264 4:2:0; ffmpeg: `-pix_fmt yuv420p` |
