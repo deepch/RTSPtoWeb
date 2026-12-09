@@ -196,7 +196,7 @@ http_dir              directory of the demo files (web)
 http_port             HTTP listen address, for example :8083
 http_login            basic-auth user
 http_password         basic-auth password
-http_auth             protects management, not playback
+http_auth             demo pages under basic auth when login and password are both set
 https                 listen with TLS
 https_port            TLS listen address
 https_cert            certificate file
@@ -228,9 +228,13 @@ udp                   RTP over UDP (relay-based server only, default false)
 status                stored channel status
 ```
 
-`http_auth` protects management, not playback, unless `token` is
-enabled. Playback stays open when `token.enable` is false. Set
-`http_login` and `http_password` with `http_auth`.
+Management is closed by `http_login` and `http_password` together.
+Without both, the API has no basic auth. `http_auth` true puts the
+demo pages under that same basic auth, including `/pages/player/hls`,
+`/pages/player/mse`, `/pages/player/webrtc`, and `/pages/player/all`.
+The streams themselves stay without basic auth: HLS, HLS-LL, MSE,
+WebRTC, and save/mp4. `token.enable` protects those streams separately,
+through RemoteAuthorization.
 
 ### Home LAN
 
@@ -464,8 +468,13 @@ journalctl -u rtsptoweb -f
 The process exits on `SIGINT` or `SIGTERM`.
 
 Set `http_login` and `http_password` before the port is reachable.
-`http_auth` protects management, not playback, unless `token.enable`
-is true. Built-in TLS is `https`
+Management is closed by `http_login` and `http_password` together;
+without both, the API has no basic auth. `http_auth` true puts the
+demo pages under that same basic auth, including `/pages/player/hls`,
+`/pages/player/mse`, `/pages/player/webrtc`, and `/pages/player/all`.
+The streams themselves stay without basic auth: HLS, HLS-LL, MSE,
+WebRTC, and save/mp4. `token.enable` protects those streams separately,
+through RemoteAuthorization. Built-in TLS is `https`
 true, plus `https_cert` and `https_key`, or `https_auto_tls` with
 `https_auto_tls_name`.
 
