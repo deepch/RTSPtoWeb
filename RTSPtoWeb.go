@@ -125,7 +125,7 @@ func listenAutoTLS(srv config.Server, h http.Handler) error {
 	errc := make(chan error, 2)
 	plain := &http.Server{
 		Addr:              ":http",
-		Handler:           http.HandlerFunc(redirectHTTPS),
+		Handler:           redirectHTTPS(srv.HTTPSAutoTLSName),
 		ReadHeaderTimeout: 3 * time.Second,
 	}
 	go func() {
@@ -145,12 +145,28 @@ func listenAutoTLS(srv config.Server, h http.Handler) error {
 	return nil
 }
 
-func redirectHTTPS(w http.ResponseWriter, r *http.Request) {
-	host := r.Host
-	if host == "" {
-		host = r.URL.Host
-	}
-	http.Redirect(w, r, "https://"+host+r.RequestURI, http.StatusMovedPermanently)
+// redirectHTTPS is the port 80 handler. The browser is sent to https and
+// https_auto_tls_name. The path and query are kept. r.Host and r.URL.Host
+// are not used, so a spoofed Host cannot take the query to another site.
+func redirectHTTPS(name string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := "/"
+		query := ""
+		if r != nil && r.URL != nil {
+			if p := r.URL.EscapedPath(); p != "" {
+				path = p
+			}
+			query = r.URL.RawQuery
+		}
+		if path == "" || path[0] != '/' {
+			path = "/" + path
+		}
+		target := "https://" + name + path
+		if query != "" {
+			target += "?" + query
+		}
+		http.Redirect(w, r, target, http.StatusMovedPermanently)
+	})
 }
 
 // installLog applies debug and log_level. debug false discards process logs,

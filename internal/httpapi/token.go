@@ -9,10 +9,20 @@ import (
 	"time"
 )
 
+// authClient does not follow redirects. A 307 or 308 would resend the
+// POST body, including the token, to the next address.
+var authClient = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
 // RemoteAuthorization asks token.backend before playback.
 // token.enable false allows the stream. This is not basic auth.
 // The body matches the old process: proto, stream, channel, token, ip.
-// status "1" allows. Anything else, including a failed request, refuses.
+// Playback is allowed only for HTTP 200 and status "1".
+// A redirect, any other status, bad JSON, or a failed request refuses.
+// The token, the response body, and the backend error text are not logged.
 func (s *Server) authorize(r *http.Request, proto, streamID, channelID string) bool {
 	srv := s.cat.Config().Server
 	if !srv.Token.Enable {
@@ -35,11 +45,18 @@ func (s *Server) authorize(r *http.Request, proto, streamID, channelID string) b
 		return false
 	}
 	req.Header.Set("Content-Type", "application/json; charset=UTF-8")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := authClient.Do(req)
 	if err != nil {
+		if resp != nil && resp.Body != nil {
+			resp.Body.Close()
+		}
 		return false
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		return false
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return false
