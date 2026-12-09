@@ -1,10 +1,10 @@
 // Package server cuts one stream into the containers RTSPtoWeb plays.
 //
 // HLS-TS segments on video key frames through vdk/format/ts. MSE writes a
-// WebSocket with vdk/format/mse. Low-latency HLS uses one vdk/format/hls
-// muxer, and only while a viewer is attached. MP4 recording uses
-// vdk/format/mp4. HTTP routes, the catalog, and the RTSP client are other
-// stages: this package does not import them.
+// WebSocket with vdk/format/fmp4, one fragment per video frame. Low-latency
+// HLS uses one vdk/format/hls muxer, and only while a viewer is attached.
+// MP4 recording uses vdk/format/mp4. HTTP routes, the catalog, and the RTSP
+// client are other stages: this package does not import them.
 package server
 
 import (

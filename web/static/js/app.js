@@ -212,6 +212,18 @@
         ws.onclose = () => schedule('WebSocket closed');
         ws.onmessage = (event) => {
           if (dead) return;
+          if (typeof event.data === 'string') {
+            const mime = event.data;
+            log('codec ' + mime);
+            try {
+              sourceBuffer = mse.addSourceBuffer('video/mp4; codecs="' + mime + '"');
+              sourceBuffer.mode = 'segments';
+              sourceBuffer.addEventListener('updateend', push);
+            } catch (err) {
+              schedule(String(err.message || err));
+            }
+            return;
+          }
           const data = new Uint8Array(event.data);
           if (data[0] === 9) {
             const mime = new TextDecoder('utf-8').decode(data.slice(1));
