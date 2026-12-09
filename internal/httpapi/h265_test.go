@@ -127,7 +127,6 @@ func TestH265ReachesMuxers(t *testing.T) {
 	}
 	nal := []byte{0x26, 0x01, 0xaf, 0x11, 0x22}
 	pnal := []byte{0x02, 0x01, 0xd0, 0x44}
-	// format/mse emits a fragment only after more than five samples.
 	pkts := make([]av.Packet, 8)
 	for i := range pkts {
 		data := pnal
@@ -167,6 +166,21 @@ func TestH265ReachesMuxers(t *testing.T) {
 
 	t.Run("mse", func(t *testing.T) {
 		hold.Store(false)
+		// Two samples are enough: the fragment of the key frame is written
+		// when the next frame arrives. A muxer that waits for five frames
+		// never sends moof.
+		want := codec.Tag()
+		prev := s.openFn
+		s.openFn = func(ctx context.Context, streamID, channelID string) (server.Source, func(), error) {
+			out := make([]av.Packet, 2)
+			for i := range out {
+				pkt := pkts[i]
+				pkt.Data = append([]byte(nil), pkt.Data...)
+				out[i] = pkt
+			}
+			return &packetSource{ctx: ctx, codecs: []av.CodecData{codec}, pkts: out, hold: false}, func() {}, nil
+		}
+		t.Cleanup(func() { s.openFn = prev })
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		conn, br, _, err := ws.Dial(ctx, "ws"+strings.TrimPrefix(hs.URL, "http")+"/stream/demo/channel/0/mse")
@@ -186,8 +200,8 @@ func TestH265ReachesMuxers(t *testing.T) {
 				t.Fatalf("mse read text=%v init=%v: %v", sawText, sawInit, err)
 			}
 			if i == 0 {
-				if op != ws.OpText || !bytesHas(payload, "hev1") {
-					t.Fatalf("mse text %v %q", op, payload)
+				if op != ws.OpText || string(payload) != want {
+					t.Fatalf("mse text %v %q want %q", op, payload, want)
 				}
 				sawText = true
 				continue

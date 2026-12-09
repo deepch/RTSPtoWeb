@@ -13,6 +13,12 @@ document.addEventListener('DOMContentLoaded', function () {
         console.log('Connect to ws')
       }
       ws.onmessage = function (event) {
+        if (typeof event.data === 'string') {
+          mseSourceBuffer = mse.addSourceBuffer('video/mp4; codecs="' + event.data + '"')
+          mseSourceBuffer.mode = 'segments'
+          mseSourceBuffer.addEventListener('updateend', pushPacket)
+          return
+        }
         const data = new Uint8Array(event.data)
         if (data[0] === 9) {
           let mimeCodec

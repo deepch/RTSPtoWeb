@@ -216,7 +216,7 @@ func (s *Server) webrtcOptions() webrtcv4.Options {
 // openMSE feeds MSE from a direct RTSP dial.
 // The catalog viewer starts at the next key frame on an on-demand stream,
 // so the websocket can sit on the init segment for a whole GOP. The dial's
-// packets are not held, and format/mse writes a fragment once six samples arrive.
+// packets are not held. format/fmp4 then sends one fragment per video frame.
 func (s *Server) openMSE(ctx context.Context, streamID, channelID string) (server.Source, func(), error) {
 	if err := s.root.Err(); err != nil {
 		return nil, nil, err
