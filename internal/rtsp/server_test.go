@@ -437,6 +437,43 @@ func TestTokenBackendRedirectUnauthorized(t *testing.T) {
 	waitServer(t, errc)
 }
 
+func TestTokenBackendCustomClientRedirectUnauthorized(t *testing.T) {
+	followed := false
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		followed = true
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"1"}`))
+	}))
+	defer sink.Close()
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, sink.URL, http.StatusTemporaryRedirect)
+	}))
+	defer backend.Close()
+
+	httpClient := &http.Client{Timeout: time.Second}
+	src := memSource{stream: testStream, channel: testChannel, codecs: []av.CodecData{testCodec(t)}}
+	reader, client, errc := servePipe(t, &Server{
+		Source: src,
+		Authorizer: TokenBackend{
+			URL:  backend.URL,
+			HTTP: httpClient,
+		},
+	})
+	writeReq(t, client, "DESCRIBE "+streamURL()+"?token=yes RTSP/1.0\r\nCSeq: 1\r\n\r\n")
+	status, _, _ := readRTSP(t, reader)
+	if status != 401 {
+		t.Fatalf("status %d", status)
+	}
+	if followed {
+		t.Fatal("token backend followed 307")
+	}
+	if httpClient.CheckRedirect != nil {
+		t.Fatal("caller client CheckRedirect was set")
+	}
+	waitServer(t, errc)
+}
+
 func TestStreamNotFound(t *testing.T) {
 	src := memSource{stream: testStream, channel: testChannel, codecs: []av.CodecData{testCodec(t)}}
 	reader, client, errc := servePipe(t, &Server{Source: src})
