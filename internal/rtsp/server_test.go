@@ -307,6 +307,48 @@ func TestPipeDescribeSetupPlay(t *testing.T) {
 	waitServer(t, errc)
 }
 
+func TestSetupInterleavedWithoutTCP(t *testing.T) {
+	src := memSource{stream: testStream, channel: testChannel, codecs: []av.CodecData{testCodec(t)}}
+	reader, client, errc := servePipe(t, &Server{Source: src})
+	base := streamURL()
+	writeReq(t, client, "SETUP "+base+"/trackID=0 RTSP/1.0\r\nCSeq: 1\r\nTransport: RTP/AVP;unicast;interleaved=0-1\r\n\r\n")
+	status, _, _ := readRTSP(t, reader)
+	if status != 461 {
+		t.Fatalf("SETUP RTP/AVP interleaved %d", status)
+	}
+	writeReq(t, client, "TEARDOWN "+base+" RTSP/1.0\r\nCSeq: 2\r\n\r\n")
+	status, _, _ = readRTSP(t, reader)
+	if status != 200 {
+		t.Fatalf("TEARDOWN %d", status)
+	}
+	waitServer(t, errc)
+}
+
+func TestDescribeContentBaseOmitsPassword(t *testing.T) {
+	src := memSource{stream: testStream, channel: testChannel, codecs: []av.CodecData{testCodec(t)}}
+	reader, client, errc := servePipe(t, &Server{Source: src})
+	raw := "rtsp://user:s3cret@127.0.0.1/" + testStream + "/" + testChannel + "?token=abc#frag"
+	writeReq(t, client, "DESCRIBE "+raw+" RTSP/1.0\r\nCSeq: 1\r\n\r\n")
+	status, hdr, body := readRTSP(t, reader)
+	if status != 200 || !bytes.Contains(body, []byte("H264/90000")) {
+		t.Fatalf("DESCRIBE %d\n%s", status, body)
+	}
+	base := hdr["content-base"]
+	if strings.Contains(base, "s3cret") || strings.Contains(base, "user") {
+		t.Fatalf("Content-Base %q", base)
+	}
+	want := "rtsp://127.0.0.1/" + testStream + "/" + testChannel + "/"
+	if base != want {
+		t.Fatalf("Content-Base %q", base)
+	}
+	writeReq(t, client, "TEARDOWN "+raw+" RTSP/1.0\r\nCSeq: 2\r\n\r\n")
+	status, _, _ = readRTSP(t, reader)
+	if status != 200 {
+		t.Fatalf("TEARDOWN %d", status)
+	}
+	waitServer(t, errc)
+}
+
 func TestTokenBackendUnauthorized(t *testing.T) {
 	var got tokenRequest
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -361,6 +403,36 @@ func TestTokenBackendAllows(t *testing.T) {
 	status, _, _ = readRTSP(t, reader)
 	if status != 200 {
 		t.Fatalf("TEARDOWN %d", status)
+	}
+	waitServer(t, errc)
+}
+
+func TestTokenBackendRedirectUnauthorized(t *testing.T) {
+	followed := false
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		followed = true
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"1"}`))
+	}))
+	defer sink.Close()
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, sink.URL, http.StatusTemporaryRedirect)
+	}))
+	defer backend.Close()
+
+	src := memSource{stream: testStream, channel: testChannel, codecs: []av.CodecData{testCodec(t)}}
+	reader, client, errc := servePipe(t, &Server{
+		Source:     src,
+		Authorizer: TokenBackend{URL: backend.URL},
+	})
+	writeReq(t, client, "DESCRIBE "+streamURL()+"?token=yes RTSP/1.0\r\nCSeq: 1\r\n\r\n")
+	status, _, _ := readRTSP(t, reader)
+	if status != 401 {
+		t.Fatalf("status %d", status)
+	}
+	if followed {
+		t.Fatal("token backend followed 307")
 	}
 	waitServer(t, errc)
 }

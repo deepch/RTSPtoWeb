@@ -272,6 +272,9 @@ func contentBase(raw string) string {
 	if u.Scheme == "" {
 		return u.Path
 	}
+	// Content-Base is echoed to the client. Drop userinfo first so a
+	// password in the request URL is not written into the header.
+	u.User = nil
 	return u.String()
 }
 
@@ -286,14 +289,23 @@ const (
 
 // parseInterleaved reads the Transport header.
 // Only RTP/AVP/TCP interleaved is accepted. Anything else is absent or bad,
-// and the server answers 461.
+// and the server answers 461. Interleaved on a profile other than
+// RTP/AVP/TCP, including RTP/AVP;unicast;interleaved=0-1, is bad.
 func parseInterleaved(transport string) (channel int, kind interleavedKind) {
-	lower := strings.ToLower(transport)
+	spec := interleavedTransport(transport)
+	if spec == "" {
+		return 0, interleavedAbsent
+	}
+	proto, _, _ := strings.Cut(spec, ";")
+	if !strings.EqualFold(strings.TrimSpace(proto), "RTP/AVP/TCP") {
+		return 0, interleavedBad
+	}
+	lower := strings.ToLower(spec)
 	i := strings.Index(lower, "interleaved")
 	if i < 0 {
 		return 0, interleavedAbsent
 	}
-	rest := strings.TrimLeft(transport[i+len("interleaved"):], " \t")
+	rest := strings.TrimLeft(spec[i+len("interleaved"):], " \t")
 	if rest == "" || rest[0] == ';' {
 		return 0, interleavedAuto
 	}
@@ -310,6 +322,17 @@ func parseInterleaved(transport string) (channel int, kind interleavedKind) {
 		return 0, interleavedBad
 	}
 	return n1, interleavedNumber
+}
+
+// interleavedTransport returns the transport alternative that carries
+// the interleaved parameter. An empty result means the header has none.
+func interleavedTransport(transport string) string {
+	for _, spec := range strings.Split(transport, ",") {
+		if strings.Contains(strings.ToLower(spec), "interleaved") {
+			return spec
+		}
+	}
+	return ""
 }
 
 func leadingInt(s string) (int, string, bool) {
