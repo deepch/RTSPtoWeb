@@ -1,0 +1,32 @@
+<aside class="min-w-0">
+  <p class="mb-2 px-1 text-xs font-medium uppercase tracking-wide text-slate-400">Streams</p>
+  {{ if .streams }}
+  {{ $page := .page }}
+  {{ $uuid := .uuid }}
+  {{ $channel := .channel }}
+  {{ $kind := "mse" }}
+  {{ if eq $page "play_hls" }}{{ $kind = "hls" }}{{ end }}
+  {{ if eq $page "play_webrtc" }}{{ $kind = "webrtc" }}{{ end }}
+  {{ if eq $page "play_all" }}{{ $kind = "all" }}{{ end }}
+  <nav class="flex gap-1 overflow-x-auto pb-1 text-sm lg:flex-col lg:overflow-visible">
+    {{ range $id, $stream := .streams }}
+      {{ range $ch, $c := $stream.Channels }}
+      {{ $on := and (eq $id $uuid) (eq $ch $channel) }}
+      <a href="{{ printf "/pages/player/%s/%s/%s" $kind $id $ch }}"
+         class="flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 transition {{ if $on }}bg-white font-medium text-slate-900 shadow-sm ring-1 ring-slate-200{{ else }}text-slate-500 hover:bg-white hover:text-slate-900{{ end }}">
+        <span {{ if $on }}id="nav-dot" {{ end }}class="size-2 shrink-0 rounded-full {{ if $on }}bg-amber-400{{ else }}bg-slate-300{{ end }}"></span>
+        <span class="truncate">{{ $stream.Name }}{{ if gt (len $stream.Channels) 1 }} · {{ $ch }}{{ end }}</span>
+      </a>
+      {{ end }}
+    {{ end }}
+  </nav>
+  {{ if gt (len .streams) 1 }}
+  <a href="/" class="mt-3 hidden items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-500 transition hover:bg-white hover:text-slate-900 lg:flex">
+    <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+    All streams
+  </a>
+  {{ end }}
+  {{ else }}
+  <p class="rounded-lg border border-dashed border-slate-300 px-3 py-4 text-sm text-slate-500">No streams yet.</p>
+  {{ end }}
+</aside>
