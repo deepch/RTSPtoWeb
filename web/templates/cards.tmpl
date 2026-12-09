@@ -2,10 +2,20 @@
 <div id="stream-grid" class="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
   {{ range $key, $value := .streams }}
   <figure id="stream-{{ $key }}" data-uuid="{{ $key }}" class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
-    <a href="/pages/player/mse/{{ $key }}/0" class="relative grid aspect-video place-items-center bg-slate-950 text-white">
-      <svg viewBox="0 0 24 24" class="size-10 text-white/80" fill="currentColor"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.9l10.8-6.9a1 1 0 0 0 0-1.7L9.5 4.2A1 1 0 0 0 8 5.1Z"/></svg>
-      <span class="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-md bg-white/90 px-2 py-1 text-xs font-semibold text-slate-900">{{ len $value.Channels }} ch</span>
-    </a>
+    {{ $preview := "" }}
+    {{ range $k, $v := $value.Channels }}{{ if or (eq $preview "") (eq $k "1") }}{{ $preview = $k }}{{ end }}{{ end }}
+    <div class="relative aspect-video bg-slate-950">
+      {{ if $preview }}
+      <iframe src="/pages/player/mse/{{ $key }}/{{ $preview }}?embed=1" title="{{ if $value.Name }}{{ $value.Name }}{{ else }}{{ $key }}{{ end }}" loading="lazy"
+              allow="autoplay; fullscreen; picture-in-picture" allowfullscreen
+              class="absolute inset-0 size-full bg-slate-950" style="border:0"></iframe>
+      {{ else }}
+      <div class="absolute inset-0 grid place-items-center text-white">
+        <svg viewBox="0 0 24 24" class="size-10 text-white/80" fill="currentColor"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.9l10.8-6.9a1 1 0 0 0 0-1.7L9.5 4.2A1 1 0 0 0 8 5.1Z"/></svg>
+      </div>
+      {{ end }}
+      <span class="pointer-events-none absolute bottom-2 left-2 z-10 inline-flex items-center gap-1.5 rounded-md bg-white/90 px-2 py-1 text-xs font-semibold text-slate-900">{{ len $value.Channels }} ch</span>
+    </div>
     <figcaption class="flex flex-col gap-2 px-4 py-3 text-sm">
       <div class="flex items-center justify-between gap-3">
         <span class="truncate font-medium">{{ $value.Name }}</span>

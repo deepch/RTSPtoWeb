@@ -1,6 +1,14 @@
 // RTSPtoWeb pages. Talks to the existing HTTP API. No jQuery.
 (() => {
   const page = document.body.dataset.page || '';
+  const embed = new URLSearchParams(location.search).get('embed') === '1';
+  if (embed) {
+    document.documentElement.dataset.embed = '1';
+    document.querySelectorAll('[data-embed-hide]').forEach((node) => {
+      node.classList.remove('flex');
+      node.classList.add('hidden');
+    });
+  }
   const ICE = [{ urls: ['stun:stun.l.google.com:19302'] }];
 
   const logBox = () => document.getElementById('log');
@@ -517,9 +525,12 @@
     'grid-rows-1', 'grid-rows-2', 'grid-rows-3', 'grid-rows-4', 'grid-rows-5', 'grid-rows-6', 'grid-rows-7',
   ];
   const SIZES = [1, 4, 6, 9, 12, 16, 25, 36, 49];
-  const snapSize = (value) => SIZES.find((size) => size >= Number(value)) || 4;
+  const MULTIVIEW_SIZES = [4, 6];
+  const snapSize = (value, sizes = SIZES) => sizes.find((size) => size >= Number(value)) || 4;
 
   if (page === 'multiview' || page === 'fullscreenmulti') {
+    const gridSizes = page === 'multiview' ? MULTIVIEW_SIZES : SIZES;
+    const gridKey = page === 'multiview' ? 'multiviewPageGrid' : 'multiviewGrid';
     const grid = document.getElementById('grid');
     const picker = document.getElementById('picker');
     const sizeSelect = document.getElementById('grid-size');
@@ -662,21 +673,21 @@
     };
 
     const build = (count) => {
-      const size = snapSize(count);
+      const size = snapSize(count, gridSizes);
       [...stops.keys()].forEach((key) => stopCell(key, false));
       grid.replaceChildren();
       applyLayout(size);
       for (let index = 0; index < size; index += 1) grid.append(makeCell(index));
-      localStorage.setItem('multiviewGrid', String(size));
+      localStorage.setItem(gridKey, String(size));
       if (sizeSelect) sizeSelect.value = String(size);
       restore();
     };
 
     const preset = document.getElementById('preset');
     if (preset) {
-      if (preset.dataset.queryGrid) localStorage.setItem('multiviewGrid', String(snapSize(preset.dataset.queryGrid)));
+      if (preset.dataset.queryGrid) localStorage.setItem(gridKey, String(snapSize(preset.dataset.queryGrid, gridSizes)));
       const presetGrid = Number(preset.dataset.grid || 0);
-      if (presetGrid) localStorage.setItem('multiviewGrid', String(snapSize(presetGrid)));
+      if (presetGrid) localStorage.setItem(gridKey, String(snapSize(presetGrid, gridSizes)));
       const seeded = {};
       preset.querySelectorAll('[data-index]').forEach((node) => {
         seeded[node.dataset.index] = {
@@ -720,6 +731,6 @@
       else cell.requestFullscreen?.();
     });
 
-    build(localStorage.getItem('multiviewGrid') || grid.dataset.defaultGrid || 4);
+    build(localStorage.getItem(gridKey) || grid.dataset.defaultGrid || 4);
   }
 })();
