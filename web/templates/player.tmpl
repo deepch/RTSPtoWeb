@@ -3,7 +3,7 @@
 {{ $kind := "mse" }}
 {{ if eq .page "play_hls" }}{{ $label = "HLS" }}{{ $kind = "hls" }}{{ end }}
 {{ if eq .page "play_webrtc" }}{{ $label = "WebRTC" }}{{ $kind = "webrtc" }}{{ end }}
-<div class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+<div data-player class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
   <div id="stage" data-stage data-kind="{{ $kind }}" data-state="connecting" class="group relative aspect-video bg-slate-950">
     <video autoplay muted playsinline class="absolute inset-0 size-full object-contain"></video>
 
@@ -44,7 +44,7 @@
     </div>
   </div>
 
-  <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4">
+  <div data-embed-hide class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4">
     <div class="min-w-0">
       <h1 class="truncate font-semibold">{{ if $stream.Name }}{{ $stream.Name }}{{ else }}{{ .uuid }}{{ end }}</h1>
       <p class="text-xs text-slate-400">Channel {{ .channel }} · {{ $label }}</p>

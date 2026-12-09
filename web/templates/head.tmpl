@@ -7,9 +7,43 @@
   <title>{{ if eq .page "index" }}Streams{{ else if eq .page "stream_list" }}Stream list{{ else if eq .page "add_stream" }}Add stream{{ else if eq .page "edit_stream" }}Edit stream{{ else if eq .page "play_hls" }}HLS{{ else if eq .page "play_mse" }}MSE{{ else if eq .page "play_webrtc" }}WebRTC{{ else if eq .page "play_all" }}All players{{ else if eq .page "multiview" }}Multiview{{ else if eq .page "fullscreenmulti" }}Fullscreen{{ else if eq .page "documentation" }}Documentation{{ else }}RTSPtoWeb{{ end }}{{ if .uuid }}{{ with index .streams .uuid }}{{ if .Name }} · {{ .Name }}{{ end }}{{ end }}{{ end }} · RTSPtoWeb</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Cpath d='M12 9.5v13l10-6.5z' fill='white'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/css/app.css">
+  <script>
+    if (new URLSearchParams(location.search).get('embed') === '1') document.documentElement.dataset.embed = '1';
+  </script>
+  <style>
+    html[data-embed="1"] [data-embed-hide] { display: none !important; }
+    html[data-embed="1"] body { background: #020617; }
+    html[data-embed="1"] body[data-page="play_mse"] main,
+    html[data-embed="1"] body[data-page="play_hls"] main,
+    html[data-embed="1"] body[data-page="play_webrtc"] main {
+      display: block;
+      max-width: none;
+      height: 100vh;
+      margin: 0;
+      padding: 0;
+    }
+    html[data-embed="1"] body[data-page="play_mse"] main > section,
+    html[data-embed="1"] body[data-page="play_hls"] main > section,
+    html[data-embed="1"] body[data-page="play_webrtc"] main > section,
+    html[data-embed="1"] body[data-page="play_mse"] [data-player],
+    html[data-embed="1"] body[data-page="play_hls"] [data-player],
+    html[data-embed="1"] body[data-page="play_webrtc"] [data-player],
+    html[data-embed="1"] body[data-page="play_mse"] [data-stage],
+    html[data-embed="1"] body[data-page="play_hls"] [data-stage],
+    html[data-embed="1"] body[data-page="play_webrtc"] [data-stage] {
+      height: 100%;
+      margin: 0;
+      border-radius: 0;
+      box-shadow: none;
+      --tw-ring-shadow: 0 0 #0000;
+    }
+    html[data-embed="1"] body[data-page="play_mse"] [data-stage],
+    html[data-embed="1"] body[data-page="play_hls"] [data-stage],
+    html[data-embed="1"] body[data-page="play_webrtc"] [data-stage] { aspect-ratio: auto; }
+  </style>
 </head>
 <body class="min-h-screen bg-[#f6f7f9] text-slate-900 antialiased" data-page="{{ .page }}"{{ if .uuid }} data-uuid="{{ .uuid }}"{{ end }}{{ if .channel }} data-channel="{{ .channel }}"{{ end }}>
-  <header class="sticky top-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur">
+  <header data-embed-hide class="sticky top-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur">
     <div class="mx-auto flex max-w-[96rem] flex-col gap-3 px-4 py-3 sm:h-16 sm:flex-row sm:items-center sm:gap-6 sm:px-6 sm:py-0">
       <a href="/" class="flex shrink-0 items-center gap-2.5 font-semibold tracking-tight">
         <span class="grid size-7 place-items-center rounded-lg bg-slate-900 text-white">
@@ -22,7 +56,7 @@
         <a href="/pages/stream/list" class="shrink-0 rounded-lg px-3 py-2 {{ if eq .page "stream_list" }}bg-slate-100 font-medium text-slate-900{{ else }}text-slate-500 hover:bg-slate-100 hover:text-slate-900{{ end }}">Streams</a>
         <a href="/pages/multiview" class="shrink-0 rounded-lg px-3 py-2 {{ if eq .page "multiview" }}bg-slate-100 font-medium text-slate-900{{ else }}text-slate-500 hover:bg-slate-100 hover:text-slate-900{{ end }}">Multiview</a>
         <a href="/pages/multiview/full?controls" class="shrink-0 rounded-lg px-3 py-2 {{ if eq .page "fullscreenmulti" }}bg-slate-100 font-medium text-slate-900{{ else }}text-slate-500 hover:bg-slate-100 hover:text-slate-900{{ end }}">Fullscreen</a>
-        <a href="/pages/documentation" class="shrink-0 rounded-lg px-3 py-2 {{ if eq .page "documentation" }}bg-slate-100 font-medium text-slate-900{{ else }}text-slate-500 hover:bg-slate-100 hover:text-slate-900{{ end }}">Docs</a>
+        <a href="/pages/documentation" class="shrink-0 rounded-lg px-3 py-2 {{ if eq .page "documentation" }}bg-slate-100 font-medium text-slate-900{{ else }}text-slate-500 hover:bg-slate-100 hover:text-slate-900{{ end }}">Documentation</a>
       </nav>
       <a href="/pages/stream/add" class="h-10 shrink-0 rounded-lg bg-blue-600 px-4 text-center text-sm font-medium leading-10 text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/30 active:scale-[0.98] sm:ml-auto">Add stream</a>
     </div>
