@@ -46,11 +46,14 @@ func (f AuthorizerFunc) Authorize(streamID, channelID, token, remote string) (bo
 // TokenBackend is the remote token check used by the existing server.
 // It POSTs JSON and allows the session only when the backend answers
 // HTTP 200 with {"status":"1"}. Any other result, including HTTP 401
-// and a redirect, is RTSP 401. The default client does not follow
-// redirects, so a 307 cannot carry the token JSON to another host.
+// and a redirect, is RTSP 401. The client that sends the request does
+// not follow redirects, so a 307 cannot carry the token JSON to another
+// host. A caller-supplied client is copied; its CheckRedirect is unchanged.
 type TokenBackend struct {
 	URL string
 	// HTTP is optional. The default client times out after one second.
+	// A non-nil client is copied. CheckRedirect on the copy returns
+	// ErrUseLastResponse.
 	HTTP *http.Client
 }
 
@@ -87,14 +90,15 @@ func (b TokenBackend) Authorize(streamID, channelID, token, remote string) (bool
 		return false, nil
 	}
 	req.Header.Set("Content-Type", "application/json; charset=UTF-8")
-	client := b.HTTP
-	if client == nil {
-		client = &http.Client{
-			Timeout: time.Second,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		}
+	base := b.HTTP
+	if base == nil {
+		base = &http.Client{Timeout: time.Second}
+	}
+	// Copy so the caller's CheckRedirect stays as they set it.
+	// The request client never follows a redirect.
+	client := *base
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
 	}
 	resp, err := client.Do(req)
 	if err != nil {
