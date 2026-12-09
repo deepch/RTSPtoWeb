@@ -17,8 +17,11 @@ func TestHLSLLPlaylist(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
+	if err := h.AddViewer(); err != nil {
+		t.Fatal(err)
+	}
 	if h.mux == nil {
-		t.Fatal("missing muxer")
+		t.Fatal("viewer did not create a muxer")
 	}
 	if err := h.WriteFrom(src); err != nil {
 		t.Fatal(err)
@@ -49,6 +52,54 @@ func TestHLSLLPlaylist(t *testing.T) {
 	code, init := get(t, h, "/init.mp4")
 	if code != http.StatusOK || !strings.Contains(init, "ftyp") {
 		t.Fatalf("init.mp4 %d (%d bytes)", code, len(init))
+	}
+}
+
+func TestHLSLLMuxerRequiresViewer(t *testing.T) {
+	src := fakeVideo(t, 70, 10)
+	h, err := NewHLSLL(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if h.mux != nil {
+		t.Fatal("muxer created with no viewer")
+	}
+	if err := h.WriteFrom(src); err != nil {
+		t.Fatal(err)
+	}
+	if h.mux != nil {
+		t.Fatal("writing with no viewer created a muxer")
+	}
+	code, _ := get(t, h, "/index.m3u8")
+	if code != http.StatusNotFound {
+		t.Fatalf("playlist without a viewer: %d", code)
+	}
+
+	if err := h.AddViewer(); err != nil {
+		t.Fatal(err)
+	}
+	if h.mux == nil {
+		t.Fatal("first viewer did not create a muxer")
+	}
+	first := h.mux
+	if err := h.AddViewer(); err != nil {
+		t.Fatal(err)
+	}
+	if h.mux != first {
+		t.Fatal("second viewer created another muxer")
+	}
+	h.RemoveViewer()
+	if h.mux != first {
+		t.Fatal("muxer dropped while a viewer remains")
+	}
+	h.RemoveViewer()
+	if h.mux != nil {
+		t.Fatal("muxer kept after the last viewer left")
+	}
+	h.RemoveViewer()
+	if h.mux != nil {
+		t.Fatal("extra remove recreated a muxer")
 	}
 }
 
