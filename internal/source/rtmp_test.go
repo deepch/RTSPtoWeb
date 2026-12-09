@@ -59,6 +59,67 @@ func TestDialScheme(t *testing.T) {
 	}
 }
 
+func TestDialOmitsCredentials(t *testing.T) {
+	const pass = "пароль"
+
+	t.Run("no scheme", func(t *testing.T) {
+		const ascii = "s3cret"
+		raw := "//user:" + ascii + "@host/cam"
+		_, err := Dial(relay.Config{URL: raw})
+		if err == nil {
+			t.Fatal("expected error")
+		}
+		if strings.Contains(err.Error(), ascii) || strings.Contains(err.Error(), raw) {
+			t.Fatalf("password leaked: %v", err)
+		}
+		if !strings.Contains(err.Error(), "no scheme") {
+			t.Fatalf("error %v", err)
+		}
+		// Cyrillic userinfo is rejected by url.Parse, and the raw string
+		// used to survive inside the wrapped url.Error.
+		raw = "//user:" + pass + "@хост/cam"
+		_, err = Dial(relay.Config{URL: raw})
+		if err == nil {
+			t.Fatal("expected error")
+		}
+		if strings.Contains(err.Error(), pass) || strings.Contains(err.Error(), raw) {
+			t.Fatalf("password leaked: %v", err)
+		}
+	})
+
+	t.Run("unparsed", func(t *testing.T) {
+		raw := "//user:" + pass + "@хост/cam" + string(byte(0x7f))
+		_, err := Dial(relay.Config{URL: raw})
+		if err == nil {
+			t.Fatal("expected error")
+		}
+		if strings.Contains(err.Error(), pass) || strings.Contains(err.Error(), raw) {
+			t.Fatalf("password leaked: %v", err)
+		}
+	})
+
+	t.Run("query", func(t *testing.T) {
+		const passASCII = "s3cret"
+		const token = "secret"
+		for _, raw := range []string{
+			"rtsp://user:" + passASCII + "@127.0.0.1:1/cam?token=" + token,
+			"rtmp://user:" + passASCII + "@127.0.0.1:1/live/x?token=" + token,
+		} {
+			_, err := Dial(relay.Config{URL: raw})
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			msg := err.Error()
+			if strings.Contains(msg, passASCII) || strings.Contains(msg, token) || strings.Contains(msg, "?") || strings.Contains(msg, "@") {
+				t.Fatalf("secret leaked: %q -> %v", raw, err)
+			}
+			if !strings.Contains(msg, "connect") && !strings.Contains(msg, "connection refused") {
+				t.Fatalf("scheme was not dialed: %v", err)
+			}
+		}
+	})
+}
+
 func TestRTMPLoopback(t *testing.T) {
 	video, err := h264parser.NewCodecDataFromSPSAndPPS(
 		[]byte{0x67, 0x42, 0xc0, 0x1e, 0xd9, 0x00, 0xa0, 0x3d, 0xa1, 0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x00, 0x03, 0x00, 0x32, 0x0f, 0x16, 0x2e, 0x48},

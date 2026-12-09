@@ -3,6 +3,7 @@ package catalog
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -178,7 +179,14 @@ func atomicWrite(path string, data []byte) error {
 			os.Remove(tmp)
 		}
 	}()
-	if err := f.Chmod(0o644); err != nil {
+	mode := os.FileMode(0o600)
+	if st, err := os.Stat(path); err == nil {
+		mode = st.Mode().Perm()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		f.Close()
+		return fmt.Errorf("catalog: write %s: %w", path, err)
+	}
+	if err := f.Chmod(mode); err != nil {
 		f.Close()
 		return fmt.Errorf("catalog: write %s: %w", path, err)
 	}
