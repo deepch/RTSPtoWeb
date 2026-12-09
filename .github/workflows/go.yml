@@ -1,0 +1,56 @@
+name: Go
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # Legacy root files are not gofmt-clean and do not fail the build.
+      # Any other file does, including a file under internal/ whose base name
+      # matches a legacy pattern.
+      - name: Format
+        run: |
+          unformatted=$(gofmt -l .)
+          fail=0
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            case "$f" in
+              */*)
+                printf '%s\n' "$f"
+                fail=1
+                ;;
+              apiHTTP*.go|hls*.go|serverRTSP.go|storage*.go|streamCore.go|supportFunc.go)
+                ;;
+              *)
+                printf '%s\n' "$f"
+                fail=1
+                ;;
+            esac
+          done <<EOF
+          $unformatted
+          EOF
+          exit "$fail"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Unit tests with the race detector
+        run: go test -race -short ./...
+
+      - name: Cross-compile
+        run: |
+          for target in linux/amd64 linux/arm64 linux/arm windows/amd64 windows/386 darwin/arm64; do
+            CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -o /dev/null . || exit 1
+          done
