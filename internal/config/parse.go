@@ -10,8 +10,10 @@ import (
 )
 
 // http_dir and http_debug are read so an old file does not warn, then dropped.
-// The sample config.json also has server.defaults. The server object that
-// loads today is channel_defaults, so server.defaults stays an unknown key.
+// server.defaults is the old name of channel_defaults and is parsed as a
+// channel. It becomes the channel default only when the root key is absent.
+// When both are present, the root channel_defaults wins and server.defaults
+// is discarded with no warning of its own.
 
 func parse(data []byte) (Config, []Warning, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
@@ -29,8 +31,10 @@ func parse(data []byte) (Config, []Warning, error) {
 	cfg.Server.LogLevel = slog.LevelInfo
 	cfg.Streams = map[string]Stream{}
 
+	var serverDefaults channelValue
+	var hasServerDefaults bool
 	if raw, ok := root["server"]; ok {
-		cfg.Server, err = parseServer(raw, &warnings)
+		cfg.Server, serverDefaults, hasServerDefaults, err = parseServer(raw, &warnings)
 		if err != nil {
 			return Config{}, nil, err
 		}
@@ -41,6 +45,8 @@ func parse(data []byte) (Config, []Warning, error) {
 			return Config{}, nil, err
 		}
 		cfg.ChannelDefaults = def.channel
+	} else if hasServerDefaults {
+		cfg.ChannelDefaults = serverDefaults.channel
 	}
 	if raw, ok := root["streams"]; ok {
 		cfg.Streams, err = parseStreams(raw, cfg.ChannelDefaults, &warnings)
@@ -55,141 +61,152 @@ func parse(data []byte) (Config, []Warning, error) {
 	return cfg, warnings, nil
 }
 
-func parseServer(raw json.RawMessage, warnings *[]Warning) (Server, error) {
+func parseServer(raw json.RawMessage, warnings *[]Warning) (Server, channelValue, bool, error) {
 	keys, err := asObject(raw, "server")
 	if err != nil {
-		return Server{}, err
+		return Server{}, channelValue{}, false, err
 	}
 	warnUnknown(keys, "server", knownServerKeys, warnings)
+
+	var defaults channelValue
+	var hasDefaults bool
+	if raw, ok := keys["defaults"]; ok {
+		parsed, err := parseChannel(raw, "server.defaults", warnings)
+		if err != nil {
+			return Server{}, channelValue{}, false, err
+		}
+		defaults = parsed
+		hasDefaults = true
+	}
 
 	srv := Server{LogLevel: slog.LevelInfo}
 	if raw, ok := keys["debug"]; ok {
 		if err := decodeInto(raw, &srv.Debug, "server.debug"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["log_level"]; ok {
 		level, err := parseLogLevel(raw, "server.log_level")
 		if err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 		srv.LogLevel = level
 	}
 	if raw, ok := keys["http_auth"]; ok {
 		if err := decodeInto(raw, &srv.HTTPAuth, "server.http_auth"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["http_login"]; ok {
 		if err := decodeInto(raw, &srv.HTTPLogin, "server.http_login"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["http_password"]; ok {
 		if err := decodeInto(raw, &srv.HTTPPassword, "server.http_password"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["http_demo"]; ok {
 		if err := decodeInto(raw, &srv.HTTPDemo, "server.http_demo"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["http_port"]; ok {
 		if err := decodeInto(raw, &srv.HTTPPort, "server.http_port"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["https"]; ok {
 		if err := decodeInto(raw, &srv.HTTPS, "server.https"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["https_port"]; ok {
 		if err := decodeInto(raw, &srv.HTTPSPort, "server.https_port"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["https_cert"]; ok {
 		if err := decodeInto(raw, &srv.HTTPSCert, "server.https_cert"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["https_key"]; ok {
 		if err := decodeInto(raw, &srv.HTTPSKey, "server.https_key"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["https_auto_tls"]; ok {
 		if err := decodeInto(raw, &srv.HTTPSAutoTLS, "server.https_auto_tls"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["https_auto_tls_name"]; ok {
 		if err := decodeInto(raw, &srv.HTTPSAutoTLSName, "server.https_auto_tls_name"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["rtsp_port"]; ok {
 		if err := decodeInto(raw, &srv.RTSPPort, "server.rtsp_port"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["ice_servers"]; ok {
 		if err := decodeInto(raw, &srv.ICEServers, "server.ice_servers"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["ice_username"]; ok {
 		if err := decodeInto(raw, &srv.ICEUsername, "server.ice_username"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["ice_credential"]; ok {
 		if err := decodeInto(raw, &srv.ICECredential, "server.ice_credential"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["ice_candidates"]; ok {
 		if err := decodeInto(raw, &srv.ICECandidates, "server.ice_candidates"); err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 	}
 	if raw, ok := keys["token"]; ok {
 		tok, err := parseToken(raw, warnings)
 		if err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 		srv.Token = tok
 	}
 	if raw, ok := keys["webrtc_port"]; ok {
 		n, err := decodeUint16(raw, "server.webrtc_port")
 		if err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 		srv.WebRTCPort = n
 	}
 	if raw, ok := keys["webrtc_port_min"]; ok {
 		n, err := decodeUint16(raw, "server.webrtc_port_min")
 		if err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 		srv.WebRTCPortMin = n
 	}
 	if raw, ok := keys["webrtc_port_max"]; ok {
 		n, err := decodeUint16(raw, "server.webrtc_port_max")
 		if err != nil {
-			return Server{}, err
+			return Server{}, channelValue{}, false, err
 		}
 		srv.WebRTCPortMax = n
 	}
 	if srv.WebRTCPort != nil && (srv.WebRTCPortMin != nil || srv.WebRTCPortMax != nil) {
-		return Server{}, fmt.Errorf("config: server: %w", ErrExclusiveWebRTCPort)
+		return Server{}, channelValue{}, false, fmt.Errorf("config: server: %w", ErrExclusiveWebRTCPort)
 	}
 	if srv.WebRTCPortMin != nil && srv.WebRTCPortMax != nil && *srv.WebRTCPortMin > *srv.WebRTCPortMax {
-		return Server{}, fmt.Errorf("config: server: webrtc_port_min %d is greater than webrtc_port_max %d", *srv.WebRTCPortMin, *srv.WebRTCPortMax)
+		return Server{}, channelValue{}, false, fmt.Errorf("config: server: webrtc_port_min %d is greater than webrtc_port_max %d", *srv.WebRTCPortMin, *srv.WebRTCPortMax)
 	}
-	return srv, nil
+	return srv, defaults, hasDefaults, nil
 }
 
 func parseToken(raw json.RawMessage, warnings *[]Warning) (Token, error) {
@@ -446,6 +463,7 @@ var (
 
 	knownServerKeys = known(
 		"debug",
+		"defaults",
 		"log_level",
 		"http_debug",
 		"http_demo",

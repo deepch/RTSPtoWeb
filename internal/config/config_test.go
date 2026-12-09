@@ -56,17 +56,15 @@ func TestFixtureChannelsTokenHTTPSPorts(t *testing.T) {
 		t.Fatalf("channel 0 %+v", ch0)
 	}
 	ch1 := stream.Channels["1"]
-	if ch1.Name != "second" || !ch1.OnDemand || !ch1.InsecureSkipVerify || ch1.Audio || ch1.UDP {
+	if ch1.Name != "second" || !ch1.OnDemand || !ch1.InsecureSkipVerify || !ch1.Audio || ch1.UDP {
 		t.Fatalf("channel 1 %+v", ch1)
 	}
 
-	if paths := warningPaths(warnings); len(paths) != 1 || paths[0] != "server.defaults" {
-		t.Fatalf("warnings %v", paths)
+	if len(warnings) != 0 {
+		t.Fatalf("warnings %v", warnings)
 	}
-	for _, w := range warnings {
-		if strings.Contains(w.Path, "http_dir") || strings.Contains(w.Path, "http_debug") {
-			t.Fatalf("ignored key warned: %s", w.Path)
-		}
+	if !cfg.ChannelDefaults.Audio || cfg.ChannelDefaults.UDP || cfg.ChannelDefaults.Debug {
+		t.Fatalf("defaults %+v", cfg.ChannelDefaults)
 	}
 }
 
@@ -98,9 +96,77 @@ func TestRepositoryConfigJSON(t *testing.T) {
 	if !ch.Audio || ch.Debug || ch.UDP {
 		t.Fatalf("repository channel %+v", ch)
 	}
-	if paths := warningPaths(warnings); len(paths) != 1 || paths[0] != "server.defaults" {
-		t.Fatalf("warnings %v", paths)
+	if len(warnings) != 0 {
+		t.Fatalf("warnings %v", warnings)
 	}
+	if !cfg.ChannelDefaults.Audio || cfg.ChannelDefaults.UDP {
+		t.Fatalf("defaults %+v", cfg.ChannelDefaults)
+	}
+}
+
+func TestServerDefaults(t *testing.T) {
+	t.Run("alone", func(t *testing.T) {
+		cfg, warnings, err := Parse([]byte(`{
+			"server": {"defaults": {"audio": true, "udp": true}},
+			"streams": {"s": {"channels": {"0": {"url": "rtsp://127.0.0.1/a"}, "1": {"audio": false}}}}
+		}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(warnings) != 0 {
+			t.Fatalf("warnings %v", warnings)
+		}
+		if !cfg.ChannelDefaults.Audio || !cfg.ChannelDefaults.UDP {
+			t.Fatalf("defaults %+v", cfg.ChannelDefaults)
+		}
+		kept := cfg.Streams["s"].Channels["0"]
+		if !kept.Audio || !kept.UDP || kept.URL != "rtsp://127.0.0.1/a" {
+			t.Fatalf("inherited %+v", kept)
+		}
+		over := cfg.Streams["s"].Channels["1"]
+		if over.Audio || !over.UDP {
+			t.Fatalf("override %+v", over)
+		}
+	})
+	t.Run("root wins", func(t *testing.T) {
+		cfg, warnings, err := Parse([]byte(`{
+			"channel_defaults": {"audio": false, "on_demand": true},
+			"server": {"defaults": {"audio": true, "udp": true}}
+		}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(warnings) != 0 {
+			t.Fatalf("warnings %v", warnings)
+		}
+		if cfg.ChannelDefaults.Audio || !cfg.ChannelDefaults.OnDemand || cfg.ChannelDefaults.UDP {
+			t.Fatalf("defaults %+v", cfg.ChannelDefaults)
+		}
+	})
+	t.Run("root wins still reads", func(t *testing.T) {
+		cfg, warnings, err := Parse([]byte(`{
+			"channel_defaults": {"audio": true},
+			"server": {"defaults": {"audio": false, "udp": true, "nope": true}}
+		}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if paths := warningPaths(warnings); len(paths) != 1 || paths[0] != "server.defaults.nope" {
+			t.Fatalf("warnings %v", paths)
+		}
+		if !cfg.ChannelDefaults.Audio || cfg.ChannelDefaults.UDP {
+			t.Fatalf("defaults %+v", cfg.ChannelDefaults)
+		}
+	})
+	t.Run("bad value", func(t *testing.T) {
+		_, warnings, err := Parse([]byte(`{"channel_defaults":{"audio":true},"server":{"defaults":[]}}`))
+		if err == nil {
+			t.Fatal("expected error")
+		}
+		if len(warnings) != 0 {
+			t.Fatalf("warnings %v", warnings)
+		}
+	})
 }
 
 func TestChannelDefaults(t *testing.T) {

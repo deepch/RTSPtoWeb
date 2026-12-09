@@ -17,7 +17,7 @@ import (
 	"github.com/deepch/RTSPtoWeb/internal/catalog"
 	"github.com/deepch/RTSPtoWeb/internal/config"
 	"github.com/deepch/RTSPtoWeb/internal/httpapi"
-	"github.com/gin-gonic/autotls"
+	"golang.org/x/crypto/acme/autocert"
 )
 
 func main() {
@@ -122,11 +122,35 @@ func listenAutoTLS(srv config.Server, h http.Handler) error {
 	if srv.HTTPSAutoTLSName == "" {
 		return errors.New("https_auto_tls_name is empty")
 	}
-	err := autotls.Run(h, srv.HTTPSAutoTLSName)
+	errc := make(chan error, 2)
+	plain := &http.Server{
+		Addr:              ":http",
+		Handler:           http.HandlerFunc(redirectHTTPS),
+		ReadHeaderTimeout: 3 * time.Second,
+	}
+	go func() {
+		errc <- plain.ListenAndServe()
+	}()
+	secure := &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 3 * time.Second,
+	}
+	go func() {
+		errc <- secure.Serve(autocert.NewListener(srv.HTTPSAutoTLSName))
+	}()
+	err := <-errc
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
+}
+
+func redirectHTTPS(w http.ResponseWriter, r *http.Request) {
+	host := r.Host
+	if host == "" {
+		host = r.URL.Host
+	}
+	http.Redirect(w, r, "https://"+host+r.RequestURI, http.StatusMovedPermanently)
 }
 
 // installLog applies debug and log_level. debug false discards process logs,

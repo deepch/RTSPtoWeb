@@ -17,8 +17,7 @@ is wired is in [architecture.md](architecture.md).
 
 ### From source
 
-Go 1.26.10 or newer. `go.mod` selects toolchain go1.27.4. gccgo does
-not work.
+Go 1.26.0 or newer. gccgo does not work.
 
 Start the server the way the README and the Makefile do:
 
@@ -201,8 +200,8 @@ https                 listen with TLS
 https_port            TLS listen address
 https_cert            certificate file
 https_key             private key file
-https_auto_tls        Let's Encrypt via autotls
-https_auto_tls_name   name passed to autotls
+https_auto_tls        Let's Encrypt via autocert
+https_auto_tls_name   name passed to autocert
 ice_servers           STUN and TURN URLs
 ice_username          TURN username
 ice_credential        TURN password

@@ -389,7 +389,7 @@ func TestOpenRejectsAnyWarning(t *testing.T) {
 		{name: "unknown root", body: `{"nope": true}`, want: "nope"},
 		{name: "auth typo", body: `{"server":{"http_authen": true}}`, want: "http_authen"},
 		{name: "verify typo", body: `{"streams":{"s":{"channels":{"0":{"url":"rtsp://127.0.0.1/a","on_demand":true,"insecure_skip_verfy":true}}}}}`, want: "insecure_skip_verfy"},
-		{name: "server defaults", body: `{"server":{"defaults":{"audio":true}}}`, want: "server.defaults"},
+		{name: "defaults typo", body: `{"server":{"defaults":{"audio":true,"audoi":true}}}`, want: "server.defaults.audoi"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -406,13 +406,27 @@ func TestOpenRejectsAnyWarning(t *testing.T) {
 			}
 		})
 	}
+}
 
-	cat, err := Open(filepath.Join("..", "..", "config.json"), nil)
-	if cat != nil {
-		cat.Close()
+func TestRepositoryConfigOpens(t *testing.T) {
+	cat, err := Open(filepath.Join("..", "..", "config.json"), newDialer(t).dial)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !errors.Is(err, ErrConfigWarning) || !strings.Contains(err.Error(), "server.defaults") {
-		t.Fatalf("repository config err %v", err)
+	t.Cleanup(cat.Close)
+	if len(cat.Warnings()) != 0 {
+		t.Fatalf("warnings %v", cat.Warnings())
+	}
+	cfg := cat.Config()
+	if !cfg.ChannelDefaults.Audio {
+		t.Fatalf("defaults %+v", cfg.ChannelDefaults)
+	}
+	ch, ok := cfg.Streams["27aec28e-6181-4753-9acd-0456a75f0289"].Channels["0"]
+	if !ok || ch.URL == "" || !ch.Audio {
+		t.Fatalf("channel %+v ok=%v", ch, ok)
+	}
+	if _, ok := cat.Relay("27aec28e-6181-4753-9acd-0456a75f0289", "0"); !ok {
+		t.Fatal("relay")
 	}
 }
 

@@ -1,8 +1,10 @@
 // Package config reads an RTSPtoWeb config.json.
 //
 // An old file that omits udp and webrtc_port is valid. http_dir and http_debug
-// are accepted and ignored. debug and log_level are parsed into slog values;
-// this package does not install a logger.
+// are accepted and ignored. server.defaults is the old channel_defaults: it
+// applies when the root key is absent, and it is read and dropped when both
+// are set. debug and log_level are parsed into slog values; this package does
+// not install a logger.
 //
 // webrtc_port is mutually exclusive with webrtc_port_min and webrtc_port_max.
 package config
@@ -27,7 +29,7 @@ const (
 var ErrExclusiveWebRTCPort = errors.New("webrtc_port is mutually exclusive with webrtc_port_min and webrtc_port_max")
 
 // Warning is a key the parser does not use. Parsing still succeeds.
-// Path is the dotted key, such as "server.defaults".
+// Path is the dotted key, such as "server.also_nope".
 type Warning struct {
 	Path string
 	Key  string
