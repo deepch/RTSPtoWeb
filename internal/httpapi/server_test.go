@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/deepch/RTSPtoWeb/internal/catalog"
@@ -391,6 +392,71 @@ func TestTokenEnableAsk(t *testing.T) {
 	mu.Unlock()
 	if got.Proto != "WebRTC" {
 		t.Fatalf("webrtc proto %q", got.Proto)
+	}
+}
+
+func TestTokenRedirectDoesNotFollow(t *testing.T) {
+	var sinkCalls atomic.Int32
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sinkCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"1"}`))
+	}))
+	t.Cleanup(sink.Close)
+
+	var backendCalls atomic.Int32
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		backendCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Location", sink.URL)
+		w.WriteHeader(http.StatusTemporaryRedirect)
+		_, _ = w.Write([]byte(`{"status":"1"}`))
+	}))
+	t.Cleanup(backend.Close)
+
+	s, hs := newHTTP(t, demoBody("", "", false, true, true, backend.URL))
+	s.openFn = func(context.Context, string, string) (server.Source, func(), error) {
+		return nil, nil, errors.New("no camera")
+	}
+	code, msg := call(t, http.MethodGet, hs.URL+"/stream/demo/channel/0/hls/live/index.m3u8?token=secret", "", "", "")
+	if code != http.StatusUnauthorized || msg.Status != 0 || payloadString(t, msg) != "stream request unauthorized" {
+		t.Fatalf("redirect %d %+v", code, msg)
+	}
+	if backendCalls.Load() != 1 {
+		t.Fatalf("backend calls %d", backendCalls.Load())
+	}
+	if sinkCalls.Load() != 0 {
+		t.Fatal("backend redirect was followed")
+	}
+}
+
+func TestTokenNonOKAndBadJSONRefuse(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{name: "not 200", status: http.StatusForbidden, body: `{"status":"1"}`},
+		{name: "bad json", status: http.StatusOK, body: `{"status":`},
+		{name: "status not 1", status: http.StatusOK, body: `{"status":"0"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(backend.Close)
+			s, hs := newHTTP(t, demoBody("", "", false, true, true, backend.URL))
+			s.openFn = func(context.Context, string, string) (server.Source, func(), error) {
+				return nil, nil, errors.New("no camera")
+			}
+			code, msg := call(t, http.MethodGet, hs.URL+"/stream/demo/channel/0/hls/live/index.m3u8?token=secret", "", "", "")
+			if code != http.StatusUnauthorized || msg.Status != 0 || payloadString(t, msg) != "stream request unauthorized" {
+				t.Fatalf("%s %d %+v", tc.name, code, msg)
+			}
+		})
 	}
 }
 
