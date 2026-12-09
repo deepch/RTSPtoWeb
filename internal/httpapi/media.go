@@ -10,6 +10,7 @@ import (
 
 	"github.com/deepch/RTSPtoWeb/internal/server"
 	"github.com/deepch/vdk/av"
+	"github.com/deepch/vdk/av/relay"
 	"github.com/deepch/vdk/format/webrtcv4"
 )
 
@@ -81,7 +82,7 @@ func (s *Server) mse(w http.ResponseWriter, r *http.Request) {
 	stop := context.AfterFunc(r.Context(), cancel)
 	defer stop()
 	defer cancel()
-	src, done, err := s.open(ctx, r.PathValue("uuid"), r.PathValue("channel"))
+	src, done, err := s.openMSE(ctx, r.PathValue("uuid"), r.PathValue("channel"))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, 0, err.Error())
 		return
@@ -212,6 +213,60 @@ func (s *Server) webrtcOptions() webrtcv4.Options {
 	return o
 }
 
+// openMSE feeds MSE from a direct RTSP dial.
+// The catalog viewer starts at the next key frame on an on-demand stream,
+// so the websocket can sit on the init segment for a whole GOP. The dial's
+// packets are not held, and format/mse writes a fragment once six samples arrive.
+func (s *Server) openMSE(ctx context.Context, streamID, channelID string) (server.Source, func(), error) {
+	if err := s.root.Err(); err != nil {
+		return nil, nil, err
+	}
+	if s.openFn != nil {
+		return s.openFn(ctx, streamID, channelID)
+	}
+	ch, ok := s.cat.Config().Streams[streamID].Channels[channelID]
+	if !ok || ch.URL == "" {
+		return nil, nil, errNoStream
+	}
+	type dialed struct {
+		src relay.Source
+		err error
+	}
+	ready := make(chan dialed, 1)
+	go func() {
+		src, err := relay.DialRTSP(relay.Config{
+			URL:          ch.URL,
+			DisableAudio: !ch.Audio,
+			Debug:        ch.Debug,
+			UDP:          ch.UDP,
+			InsecureTLS:  ch.InsecureSkipVerify,
+		})
+		ready <- dialed{src, err}
+	}()
+	var got dialed
+	select {
+	case <-ctx.Done():
+		go func() {
+			d := <-ready
+			if d.src != nil {
+				d.src.Close()
+			}
+		}()
+		return nil, nil, ctx.Err()
+	case got = <-ready:
+	}
+	if got.err != nil {
+		return nil, nil, got.err
+	}
+	src := &dialSource{
+		ctx:     ctx,
+		codecs:  append([]av.CodecData(nil), got.src.Codecs()...),
+		pkts:    got.src.Packets(),
+		signals: got.src.Signals(),
+	}
+	return src, got.src.Close, nil
+}
+
 func (s *Server) open(ctx context.Context, streamID, channelID string) (server.Source, func(), error) {
 	if err := s.root.Err(); err != nil {
 		return nil, nil, err
@@ -257,6 +312,38 @@ func (s *relaySource) Next() (av.Packet, error) {
 			return av.Packet{}, io.EOF
 		}
 		return pkt, nil
+	}
+}
+
+// dialSource is one RTSP session opened for MSE. Packet.Idx is the codec
+// index from that session. The channel is not closed when the camera drops;
+// SignalStop ends the read.
+type dialSource struct {
+	ctx     context.Context
+	codecs  []av.CodecData
+	pkts    <-chan *av.Packet
+	signals <-chan int
+}
+
+func (s *dialSource) Codecs() ([]av.CodecData, error) {
+	return append([]av.CodecData(nil), s.codecs...), nil
+}
+
+func (s *dialSource) Next() (av.Packet, error) {
+	for {
+		select {
+		case <-s.ctx.Done():
+			return av.Packet{}, io.EOF
+		case sig := <-s.signals:
+			if sig == relay.SignalStop {
+				return av.Packet{}, io.EOF
+			}
+		case pkt, ok := <-s.pkts:
+			if !ok || pkt == nil {
+				return av.Packet{}, io.EOF
+			}
+			return *pkt, nil
+		}
 	}
 }
 

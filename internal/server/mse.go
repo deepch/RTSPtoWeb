@@ -25,6 +25,18 @@ func WriteMSE(w http.ResponseWriter, r *http.Request, src Source) error {
 		return err
 	}
 	return readAll(src, func(pkt av.Packet) error {
-		return mux.WritePacket(pkt)
+		return mux.WritePacket(videoPacket(codecs, pkt))
 	})
+}
+
+// videoPacket keeps a lone video track's samples on index 0.
+// format/mp4f drops a packet whose Idx is outside the codec slice, and then
+// the websocket stays on the init segment. An in-range audio packet is left
+// alone so the muxer can skip it.
+func videoPacket(codecs []av.CodecData, pkt av.Packet) av.Packet {
+	if len(codecs) != 1 || codecs[0] == nil || !codecs[0].Type().IsVideo() || pkt.Idx == 0 {
+		return pkt
+	}
+	pkt.Idx = 0
+	return pkt
 }

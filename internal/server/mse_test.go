@@ -69,6 +69,48 @@ func TestMSETextInitAndBinaryFMP4(t *testing.T) {
 	}
 }
 
+func TestMSEForeignIndexStillFragments(t *testing.T) {
+	src := fakeVideo(t, 8, 8)
+	for i := range src.pkts {
+		src.pkts[i].Idx = 1
+	}
+	errc := make(chan error, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		errc <- WriteMSE(w, r, src)
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, br, _, err := ws.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	var rd io.Reader = conn
+	if br != nil {
+		rd = br
+	}
+	rw := wsConn{Reader: rd, Writer: conn}
+	var sawMoof bool
+	for i := 0; i < 6 && !sawMoof; i++ {
+		payload, op, err := wsutil.ReadServerData(rw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if op == ws.OpBinary && bytes.Contains(payload, []byte("moof")) {
+			sawMoof = true
+		}
+	}
+	if !sawMoof {
+		t.Fatal("foreign idx produced no moof")
+	}
+	if err := <-errc; err != nil {
+		t.Fatal(err)
+	}
+}
+
 type wsConn struct {
 	io.Reader
 	io.Writer
