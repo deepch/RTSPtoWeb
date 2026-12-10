@@ -15,9 +15,14 @@ import (
 	"github.com/deepch/vdk/format/ts"
 )
 
-// tsWindow is how many finished MPEG-TS segments the live playlist keeps.
+// tsWindow is how many finished segments the live playlist keeps.
 // The names match internal/server: segment/{seq}/file.ts.
 const tsWindow = 6
+
+// minLiveSegments is the smallest playlist Safari will start from.
+// A cold live playlist of one segment stays on the first group of
+// pictures, and the native player draws nothing.
+const minLiveSegments = 3
 
 // tsLive cuts a live stream on video key frames.
 // internal/server.CutHLSTS reads until EOF and numbers every cut from zero,
@@ -155,10 +160,19 @@ func (t *tsLive) wait(ctx context.Context) bool {
 		t.mu.Unlock()
 	})
 	defer stop()
-	for len(t.segs) == 0 && !t.finished && !canceled {
+	for len(t.segs) < minLiveSegments && !t.finished && !canceled {
 		t.cond.Wait()
 	}
+	// The client gave up while the camera is still open. A short
+	// playlist here is the cold one-segment response.
+	if canceled && !t.finished {
+		return false
+	}
 	return len(t.segs) > 0
+}
+
+func (t *tsLive) master() string {
+	return masterPlaylist(t.codecs, 4)
 }
 
 func (t *tsLive) playlist() string {
@@ -223,10 +237,22 @@ func muxTS(codecs []av.CodecData, pkts []av.Packet) ([]byte, error) {
 
 var errorsNoVideo = errors.New("no video track")
 
-func (s *Server) tsStart(_ context.Context, src server.Source) (*running, error) {
+func (s *Server) hlsStart(_ context.Context, src server.Source) (*running, error) {
 	codecs, err := codecsPassed(src)
 	if err != nil {
 		return nil, err
+	}
+	// HEVC in MPEG-TS stays blank in Safari even after several segments.
+	// Whole fMP4 segments are what the native player can draw. H.264
+	// keeps the transport-stream window.
+	if hevcVideo(codecs) {
+		live, err := newFMP4Live(codecs)
+		if err != nil {
+			return nil, err
+		}
+		r := &running{cancel: func() {}, mp: live}
+		go live.run(src)
+		return r, nil
 	}
 	live, err := newTSLive(codecs)
 	if err != nil {
@@ -237,38 +263,83 @@ func (s *Server) tsStart(_ context.Context, src server.Source) (*running, error)
 	return r, nil
 }
 
-// tsPlaylistSession is the cutter for a playlist request.
+// mediaSession is the cutter for an HLS playlist or segment request.
 // A cutter that already answered and then stopped is dropped, so this
 // request opens another one. Otherwise a dead cutter stays in the map and
 // every poll extends its idle timer, which keeps answering segment/0.
-func (s *Server) tsPlaylistSession(streamID, channelID string) (*tsLive, error) {
-	return s.tsSession(streamID, channelID, true)
-}
-
-// tsSegmentSession is the cutter for a segment request.
-// The bytes stay available after the cutter stops. Replacing the session
-// here would lose the file the playlist just named.
-func (s *Server) tsSegmentSession(streamID, channelID string) (*tsLive, error) {
-	return s.tsSession(streamID, channelID, false)
-}
-
-func (s *Server) tsSession(streamID, channelID string, replace bool) (*tsLive, error) {
+// replace is false for a segment or init file. Those bytes stay available
+// after the cutter stops. Replacing the session there would lose the file
+// the playlist just named.
+func (s *Server) mediaSession(streamID, channelID string, replace bool) (*running, error) {
 	key := "ts\x00" + streamID + "\x00" + channelID
-	run, err := s.once("ts", streamID, channelID, s.tsStart)
+	run, err := s.once("ts", streamID, channelID, s.hlsStart)
 	if err != nil {
 		return nil, err
 	}
-	if replace && run.wasNoted() && !run.ts.alive() {
+	if replace && run.wasNoted() && !run.healthy() {
 		s.retire(key, run)
-		run, err = s.once("ts", streamID, channelID, s.tsStart)
+		run, err = s.once("ts", streamID, channelID, s.hlsStart)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if run.ts.alive() {
+	if run.healthy() {
 		run.touch(s.idleTimeout())
 	}
-	return run.ts, nil
+	return run, nil
+}
+
+// keep refreshes the idle timer while a playlist request is blocked on
+// the next groups of pictures. Three segments take longer than one, and
+// that wait must not retire the cutter before the playlist is sent.
+func (s *Server) keep(run *running, ctx context.Context) func() {
+	run.touch(s.idleTimeout())
+	done := make(chan struct{})
+	go func() {
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				run.touch(s.idleTimeout())
+			}
+		}
+	}()
+	return func() { close(done) }
+}
+
+func (run *running) waitPlaylist(ctx context.Context) bool {
+	if run.mp != nil {
+		return run.mp.wait(ctx)
+	}
+	if run.ts != nil {
+		return run.ts.wait(ctx)
+	}
+	return false
+}
+
+func (run *running) playlist() string {
+	if run.mp != nil {
+		return run.mp.playlist()
+	}
+	if run.ts != nil {
+		return run.ts.playlist()
+	}
+	return ""
+}
+
+func (run *running) master() string {
+	if run.mp != nil {
+		return run.mp.master()
+	}
+	if run.ts != nil {
+		return run.ts.master()
+	}
+	return ""
 }
 
 func (s *Server) llStart(_ context.Context, src server.Source) (*running, error) {
@@ -433,6 +504,9 @@ func (run *running) wasNoted() bool {
 func (run *running) healthy() bool {
 	if run.ts != nil {
 		return run.ts.alive()
+	}
+	if run.mp != nil {
+		return run.mp.alive()
 	}
 	if run.hls != nil {
 		return run.hls.Ready()

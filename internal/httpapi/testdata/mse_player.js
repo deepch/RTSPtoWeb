@@ -163,20 +163,22 @@ function before(order, a, b) {
   }
 
   const sb = made.buffers[1].sb;
-  const media = new Uint8Array([0, 1, 2, 3]).buffer;
-  ws.onmessage({ data: media });
-  if (sb.appends.length !== 0) fail('appended before startstreaming');
-  made.dispatch('startstreaming');
-  if (sb.appends.length !== 1) fail('did not append on startstreaming');
+  const init = new Uint8Array([0, 1, 2, 3]).buffer;
+  ws.onmessage({ data: init });
+  if (sb.appends.length !== 1 || sb.appends[0] !== init) fail('init was not appended without startstreaming');
+  sb.updating = false;
+  const frag = new Uint8Array([4, 5, 6, 7]).buffer;
+  ws.onmessage({ data: frag });
+  if (sb.appends.length !== 2 || sb.appends[1] !== frag) fail('fragment was not appended without startstreaming');
   made.dispatch('endstreaming');
-  const more = new Uint8Array([4, 5, 6, 7]).buffer;
-  ws.onmessage({ data: more });
-  if (sb.appends.length !== 1) fail('appended while streaming was stopped');
-  // The first append has finished. A real source buffer clears updating
+  const held = new Uint8Array([8, 9, 10, 11]).buffer;
+  ws.onmessage({ data: held });
+  if (sb.appends.length !== 2) fail('appended while endstreaming had stopped the buffer');
+  // The fragment append has finished. A real source buffer clears updating
   // on updateend; resuming while it is still set must wait for that.
   sb.updating = false;
   made.dispatch('startstreaming');
-  if (sb.appends.length !== 2) fail('did not append when streaming resumed');
+  if (sb.appends.length !== 3 || sb.appends[2] !== held) fail('did not append when startstreaming resumed');
 
   sb.updating = false;
   sb.buffered.length = 1;
@@ -188,6 +190,50 @@ function before(order, a, b) {
   }
   if (ws.closed) fail('websocket was closed');
   if (made.ended) fail('media source was closed');
+}
+
+// Safari refuses the exact hvc1.1.6.L150 type and accepts another video/mp4
+// type for the same codec. The stream stays open and still appends.
+{
+  const supported = [];
+  function ManagedMediaSource() {}
+  ManagedMediaSource.isTypeSupported = (mime) => {
+    supported.push(mime);
+    return mime !== 'video/mp4; codecs="hvc1.1.6.L150"';
+  };
+  ManagedMediaSource.prototype.onstartstreaming = null;
+  ManagedMediaSource.prototype.onendstreaming = null;
+  global.ManagedMediaSource = function Managed() {
+    const es = eventSource(ManagedMediaSource);
+    global.ManagedMediaSource.latest = es;
+    return es;
+  };
+  global.ManagedMediaSource.isTypeSupported = ManagedMediaSource.isTypeSupported;
+  global.ManagedMediaSource.prototype = ManagedMediaSource.prototype;
+  global.WebSocket = websocket();
+
+  const v = video();
+  startMse(v, 'ws://localhost/mse', stage());
+  const made = global.ManagedMediaSource.latest;
+  made.dispatch('sourceopen');
+  const ws = global.WebSocket.latest;
+  ws.onmessage({ data: 'hvc1.1.6.L150' });
+  if (supported[0] !== 'video/mp4; codecs="hvc1.1.6.L150"') fail('exact type was not checked ' + supported[0]);
+  if (!supported.some((mime) => mime !== supported[0] && mime.startsWith('video/mp4'))) {
+    fail('no other video/mp4 type was tried ' + supported.join(' | '));
+  }
+  if (made.buffers.length !== 1) fail('refused hvc1.1.6.L150 dropped the stream');
+  const used = made.buffers[0].mime;
+  if (used === 'video/mp4; codecs="hvc1.1.6.L150"') fail('used the refused type');
+  if (!used.startsWith('video/mp4')) fail('buffer type is not video/mp4 ' + used);
+  const sb = made.buffers[0].sb;
+  const init = new Uint8Array([1, 2, 3]).buffer;
+  const frag = new Uint8Array([4, 5, 6]).buffer;
+  ws.onmessage({ data: init });
+  sb.updating = false;
+  ws.onmessage({ data: frag });
+  if (sb.appends.length !== 2) fail('fallback did not append init and fragment without startstreaming');
+  if (ws.closed || made.ended) fail('fallback closed the stream');
 }
 
 // Chrome has no ManagedMediaSource. The old MediaSource path stays.

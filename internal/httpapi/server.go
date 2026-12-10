@@ -65,6 +65,7 @@ type running struct {
 	cancel context.CancelFunc
 	hls    *server.HLSLL
 	ts     *tsLive
+	mp     *fmp4Live
 	timer  *time.Timer
 	noted  bool
 }
@@ -155,8 +156,11 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /stream/{uuid}/channel/{channel}/reload", s.guardAPI(s.channelReload))
 	mux.HandleFunc("GET /stream/{uuid}/channel/{channel}/info", s.guardAPI(s.channelInfo))
 
+	mux.HandleFunc("GET /stream/{uuid}/channel/{channel}/hls/live/master.m3u8", s.hlsMaster)
 	mux.HandleFunc("GET /stream/{uuid}/channel/{channel}/hls/live/index.m3u8", s.hlsPlaylist)
+	mux.HandleFunc("GET /stream/{uuid}/channel/{channel}/hls/live/init.mp4", s.hlsInit)
 	mux.HandleFunc("GET /stream/{uuid}/channel/{channel}/hls/live/segment/{seq}/file.ts", s.hlsSegment)
+	mux.HandleFunc("GET /stream/{uuid}/channel/{channel}/hls/live/segment/{seq}/file.m4s", s.hlsFMP4Segment)
 	mux.HandleFunc("GET /stream/{uuid}/channel/{channel}/hlsll/live/{rest...}", s.hlsll)
 	mux.HandleFunc("GET /stream/{uuid}/channel/{channel}/mse", s.mse)
 	mux.HandleFunc("POST /stream/{uuid}/channel/{channel}/webrtc", s.webrtc)

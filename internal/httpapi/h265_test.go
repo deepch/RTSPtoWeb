@@ -289,17 +289,26 @@ func TestH265ReachesMuxers(t *testing.T) {
 		}
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || !bytesHas(body, "segment/0/file.ts") {
+		if resp.StatusCode != http.StatusOK || !bytesHas(body, "segment/0/file.m4s") || bytesHas(body, "#EXT-X-PART:") || bytesHas(body, "PRELOAD-HINT") {
 			t.Fatalf("playlist %d %s", resp.StatusCode, body)
 		}
-		resp, err = http.Get(hs.URL + "/stream/demo/channel/0/hls/live/segment/0/file.ts")
+		resp, err = http.Get(hs.URL + "/stream/demo/channel/0/hls/live/segment/0/file.m4s")
 		if err != nil {
 			t.Fatal(err)
 		}
 		body, _ = io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || !bytesHas(body, string(nal)) {
-			t.Fatalf("segment %d has nal %v len %d", resp.StatusCode, bytesHas(body, string(nal)), len(body))
+		if resp.StatusCode != http.StatusOK || !bytesHas(body, string(nal)) || !bytesHas(body, "moof") {
+			t.Fatalf("segment %d has nal %v moof %v len %d", resp.StatusCode, bytesHas(body, string(nal)), bytesHas(body, "moof"), len(body))
+		}
+		resp, err = http.Get(hs.URL + "/stream/demo/channel/0/hls/live/master.m3u8")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || !bytesHas(body, "CODECS") || !bytesHas(body, "hvc1") {
+			t.Fatalf("master %d %s", resp.StatusCode, body)
 		}
 	})
 

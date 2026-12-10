@@ -350,6 +350,9 @@ func TestTokenEnableAsk(t *testing.T) {
 		proto string
 	}{
 		{"/stream/demo/channel/0/hls/live/segment/0/file.ts?token=yes", "HLS"},
+		{"/stream/demo/channel/0/hls/live/master.m3u8?token=yes", "HLS"},
+		{"/stream/demo/channel/0/hls/live/init.mp4?token=yes", "HLS"},
+		{"/stream/demo/channel/0/hls/live/segment/0/file.m4s?token=yes", "HLS"},
 		{"/stream/demo/channel/0/hlsll/live/init.mp4?token=yes", "HLS"},
 		{"/stream/demo/channel/0/mse?token=yes", "WS"},
 		{"/stream/demo/channel/0/save/mp4/fragment/1s?token=yes", "save"},
