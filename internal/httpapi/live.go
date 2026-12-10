@@ -34,6 +34,8 @@ type tsLive struct {
 	gop      []av.Packet
 	start    time.Duration
 	finished bool
+	last     time.Duration
+	haveTime bool
 }
 
 type tsSeg struct {
@@ -85,6 +87,7 @@ func (t *tsLive) run(src server.Source) {
 }
 
 func (t *tsLive) push(pkt av.Packet) error {
+	pkt = server.NormalizeLive(t.codecs, pkt, &t.last, &t.haveTime)
 	if len(t.gop) == 0 {
 		if pkt.Idx != t.video || !pkt.IsKeyFrame {
 			return nil
@@ -131,6 +134,12 @@ func (t *tsLive) flush(end time.Duration) error {
 	t.gop = nil
 	t.cond.Broadcast()
 	return nil
+}
+
+func (t *tsLive) alive() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return !t.finished
 }
 
 func (t *tsLive) wait(ctx context.Context) bool {
@@ -214,47 +223,86 @@ func muxTS(codecs []av.CodecData, pkts []av.Packet) ([]byte, error) {
 
 var errorsNoVideo = errors.New("no video track")
 
-func (s *Server) tsSession(streamID, channelID string) (*tsLive, error) {
-	run, err := s.once("ts", streamID, channelID, func(ctx context.Context, src server.Source) (*running, error) {
-		codecs, err := codecsPassed(src)
-		if err != nil {
-			return nil, err
-		}
-		live, err := newTSLive(codecs)
-		if err != nil {
-			return nil, err
-		}
-		r := &running{cancel: func() {}, ts: live}
-		go live.run(src)
-		return r, nil
-	})
+func (s *Server) tsStart(_ context.Context, src server.Source) (*running, error) {
+	codecs, err := codecsPassed(src)
 	if err != nil {
 		return nil, err
 	}
-	run.touch(s.idleTimeout())
+	live, err := newTSLive(codecs)
+	if err != nil {
+		return nil, err
+	}
+	r := &running{cancel: func() {}, ts: live}
+	go live.run(src)
+	return r, nil
+}
+
+// tsPlaylistSession is the cutter for a playlist request.
+// A cutter that already answered and then stopped is dropped, so this
+// request opens another one. Otherwise a dead cutter stays in the map and
+// every poll extends its idle timer, which keeps answering segment/0.
+func (s *Server) tsPlaylistSession(streamID, channelID string) (*tsLive, error) {
+	return s.tsSession(streamID, channelID, true)
+}
+
+// tsSegmentSession is the cutter for a segment request.
+// The bytes stay available after the cutter stops. Replacing the session
+// here would lose the file the playlist just named.
+func (s *Server) tsSegmentSession(streamID, channelID string) (*tsLive, error) {
+	return s.tsSession(streamID, channelID, false)
+}
+
+func (s *Server) tsSession(streamID, channelID string, replace bool) (*tsLive, error) {
+	key := "ts\x00" + streamID + "\x00" + channelID
+	run, err := s.once("ts", streamID, channelID, s.tsStart)
+	if err != nil {
+		return nil, err
+	}
+	if replace && run.wasNoted() && !run.ts.alive() {
+		s.retire(key, run)
+		run, err = s.once("ts", streamID, channelID, s.tsStart)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if run.ts.alive() {
+		run.touch(s.idleTimeout())
+	}
 	return run.ts, nil
 }
 
-func (s *Server) llSession(streamID, channelID string) (*server.HLSLL, error) {
-	run, err := s.once("ll", streamID, channelID, func(ctx context.Context, src server.Source) (*running, error) {
-		h, err := server.NewHLSLL(src)
-		if err != nil {
-			return nil, err
-		}
-		if err := h.AddViewer(); err != nil {
-			h.Close()
-			return nil, err
-		}
-		go func() {
-			_ = h.WriteFrom(src)
-			h.Close()
-		}()
-		return &running{cancel: func() {}, hls: h}, nil
-	})
+func (s *Server) llStart(_ context.Context, src server.Source) (*running, error) {
+	h, err := server.NewHLSLL(src)
 	if err != nil {
 		return nil, err
 	}
-	run.touch(s.idleTimeout())
+	if err := h.AddViewer(); err != nil {
+		h.Close()
+		return nil, err
+	}
+	go func() {
+		_ = h.WriteFrom(src)
+		h.Close()
+	}()
+	return &running{cancel: func() {}, hls: h}, nil
+}
+
+func (s *Server) llSession(streamID, channelID string) (*server.HLSLL, error) {
+	key := "ll\x00" + streamID + "\x00" + channelID
+	run, err := s.once("ll", streamID, channelID, s.llStart)
+	if err != nil {
+		return nil, err
+	}
+	if run.wasNoted() && !run.hls.Ready() {
+		s.retire(key, run)
+		run, err = s.once("ll", streamID, channelID, s.llStart)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if run.hls.Ready() {
+		run.touch(s.idleTimeout())
+	}
 	return run.hls, nil
 }
 
@@ -262,13 +310,32 @@ func (s *Server) llSession(streamID, channelID string) (*server.HLSLL, error) {
 // segment exists, and that wait is one group of pictures. Counting the
 // wait as idle drops the cutter before the client asks again, so the next
 // playlist is a new session and starts over at segment/0.
+// A cutter that has already stopped is not refreshed. A poll would
+// otherwise keep a dead window that only has segment/0.
 func (s *Server) note(kind, streamID, channelID string) {
 	key := kind + "\x00" + streamID + "\x00" + channelID
 	s.mu.Lock()
 	run := s.live[key]
 	s.mu.Unlock()
-	if run != nil {
+	if run == nil {
+		return
+	}
+	run.markNoted()
+	if run.healthy() {
 		run.touch(s.idleTimeout())
+	}
+}
+
+// retire drops a stopped cutter. The next request can open another one.
+func (s *Server) retire(key string, run *running) {
+	run.stopTimer()
+	s.mu.Lock()
+	if s.live[key] == run {
+		delete(s.live, key)
+	}
+	s.mu.Unlock()
+	if run.cancel != nil {
+		run.cancel()
 	}
 }
 
@@ -349,6 +416,28 @@ func (run *running) touch(idle time.Duration) {
 	if run.timer != nil {
 		run.timer.Reset(idle)
 	}
+}
+
+func (run *running) markNoted() {
+	run.mu.Lock()
+	run.noted = true
+	run.mu.Unlock()
+}
+
+func (run *running) wasNoted() bool {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	return run.noted
+}
+
+func (run *running) healthy() bool {
+	if run.ts != nil {
+		return run.ts.alive()
+	}
+	if run.hls != nil {
+		return run.hls.Ready()
+	}
+	return false
 }
 
 func (run *running) stopTimer() {

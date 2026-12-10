@@ -71,9 +71,21 @@ func (h *HLSLL) RemoveViewer() {
 	}
 }
 
+// Ready reports whether a viewer still has a muxer.
+func (h *HLSLL) Ready() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.mux != nil
+}
+
 // WriteFrom feeds src into the muxer until EOF.
 // Packets that arrive with no viewer are discarded.
+// A foreign index and a timestamp that does not increase are rewritten
+// first. The muxer would otherwise drop them and leave the playlist on
+// the first part.
 func (h *HLSLL) WriteFrom(src Source) error {
+	var last time.Duration
+	var have bool
 	return readAll(src, func(pkt av.Packet) error {
 		h.mu.Lock()
 		mux := h.mux
@@ -81,6 +93,7 @@ func (h *HLSLL) WriteFrom(src Source) error {
 		if mux == nil {
 			return nil
 		}
+		pkt = NormalizeLive(h.codecs, pkt, &last, &have)
 		return mux.WritePacket(pkt)
 	})
 }

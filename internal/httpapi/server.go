@@ -66,6 +66,7 @@ type running struct {
 	hls    *server.HLSLL
 	ts     *tsLive
 	timer  *time.Timer
+	noted  bool
 }
 
 // New builds the server. webDir is the demo tree (templates and static).
