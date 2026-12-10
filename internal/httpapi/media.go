@@ -29,6 +29,7 @@ func (s *Server) hlsPlaylist(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "playlist not ready", http.StatusServiceUnavailable)
 		return
 	}
+	s.note("ts", r.PathValue("uuid"), r.PathValue("channel"))
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = io.WriteString(w, live.playlist())
@@ -53,6 +54,7 @@ func (s *Server) hlsSegment(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	s.note("ts", r.PathValue("uuid"), r.PathValue("channel"))
 	w.Header().Set("Content-Type", "video/MP2T")
 	_, _ = w.Write(data)
 }
@@ -72,6 +74,7 @@ func (s *Server) hlsll(w http.ResponseWriter, r *http.Request) {
 	r2 := r.Clone(r.Context())
 	r2.URL = &u
 	h.ServeHTTP(w, r2)
+	s.note("ll", r.PathValue("uuid"), r.PathValue("channel"))
 }
 
 func (s *Server) mse(w http.ResponseWriter, r *http.Request) {

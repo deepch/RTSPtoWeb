@@ -157,6 +157,9 @@
     let queue = [];
     let started = false;
     let retry = null;
+    // Chrome has MediaSource and may append whenever a fragment arrives.
+    // ManagedMediaSource tells the page when appending is allowed.
+    let streaming = true;
     const stop = () => {
       dead = true;
       clearTimeout(retry);
@@ -178,10 +181,23 @@
       retry = setTimeout(() => { if (!dead) open(); }, 3000);
     };
     const push = () => {
-      if (dead || !sourceBuffer || sourceBuffer.updating) return;
+      if (dead || !sourceBuffer || sourceBuffer.updating || !streaming) return;
+      // Drop media the viewer has already played. Safari stops the
+      // stream once the source buffer hits its quota.
+      if (sourceBuffer.buffered.length && video.currentTime - sourceBuffer.buffered.start(0) > 30) {
+        try { sourceBuffer.remove(0, Math.max(0, video.currentTime - 10)); } catch (err) { schedule(String(err.message || err)); }
+        return;
+      }
       if (queue.length) {
         const packet = queue.shift();
-        try { sourceBuffer.appendBuffer(packet); } catch (err) { schedule(String(err.message || err)); return; }
+        try { sourceBuffer.appendBuffer(packet); started = true; } catch (err) {
+          if (err && err.name === 'QuotaExceededError' && sourceBuffer.buffered.length) {
+            try { sourceBuffer.remove(0, Math.max(0, video.currentTime - 2)); } catch (e2) { schedule(String(e2.message || e2)); }
+            return;
+          }
+          schedule(String(err.message || err));
+          return;
+        }
       } else {
         started = false;
       }
@@ -196,13 +212,45 @@
       setState(stage, 'connecting');
       queue = [];
       started = false;
+      streaming = true;
       sourceBuffer = null;
       if (ws) {
         ws.onclose = null;
         ws.close();
       }
-      mse = new MediaSource();
+      // iOS 17.1 has ManagedMediaSource and no MediaSource. Remote
+      // playback has to be off before the object URL is attached, or
+      // Safari never opens the source.
+      const MS = window.ManagedMediaSource || window.MediaSource;
+      if (!MS) {
+        schedule('This browser cannot play MSE');
+        return;
+      }
+      if (window.ManagedMediaSource) video.disableRemotePlayback = true;
+      mse = new MS();
+      if ('onstartstreaming' in mse && 'onendstreaming' in mse) {
+        streaming = typeof mse.streaming === 'boolean' ? mse.streaming : false;
+        mse.addEventListener('startstreaming', () => { streaming = true; push(); });
+        mse.addEventListener('endstreaming', () => { streaming = false; });
+      }
       video.src = URL.createObjectURL(mse);
+      const played = video.play?.();
+      if (played && typeof played.catch === 'function') played.catch(() => {});
+      const useCodec = (mime) => {
+        log('codec ' + mime);
+        const type = 'video/mp4; codecs="' + mime + '"';
+        if (typeof MS.isTypeSupported === 'function' && !MS.isTypeSupported(type)) {
+          schedule(type);
+          return;
+        }
+        try {
+          sourceBuffer = mse.addSourceBuffer(type);
+          sourceBuffer.mode = 'segments';
+          sourceBuffer.addEventListener('updateend', push);
+        } catch (err) {
+          schedule(String(err.message || err));
+        }
+      };
       mse.addEventListener('sourceopen', () => {
         if (dead) return;
         ws = new WebSocket(url);
@@ -213,31 +261,19 @@
         ws.onmessage = (event) => {
           if (dead) return;
           if (typeof event.data === 'string') {
-            const mime = event.data;
-            log('codec ' + mime);
-            try {
-              sourceBuffer = mse.addSourceBuffer('video/mp4; codecs="' + mime + '"');
-              sourceBuffer.mode = 'segments';
-              sourceBuffer.addEventListener('updateend', push);
-            } catch (err) {
-              schedule(String(err.message || err));
-            }
+            useCodec(event.data);
             return;
           }
           const data = new Uint8Array(event.data);
           if (data[0] === 9) {
-            const mime = new TextDecoder('utf-8').decode(data.slice(1));
-            log('codec ' + mime);
-            try {
-              sourceBuffer = mse.addSourceBuffer('video/mp4; codecs="' + mime + '"');
-              sourceBuffer.mode = 'segments';
-              sourceBuffer.addEventListener('updateend', push);
-            } catch (err) {
-              schedule(String(err.message || err));
-            }
+            useCodec(new TextDecoder('utf-8').decode(data.slice(1)));
             return;
           }
           if (!sourceBuffer) return;
+          if (!streaming) {
+            queue.push(event.data);
+            return;
+          }
           if (!started) {
             try { sourceBuffer.appendBuffer(event.data); started = true; } catch (err) { schedule(String(err.message || err)); }
             return;
@@ -250,6 +286,7 @@
     open();
     return stop;
   };
+  if (globalThis.__RTSPTOWEB_TEST__) globalThis.__RTSPTOWEB_TEST__.startMse = startMse;
 
   const startWebrtc = (video, url, stage) => {
     let dead = false;
