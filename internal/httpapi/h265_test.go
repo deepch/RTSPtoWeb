@@ -166,9 +166,8 @@ func TestH265ReachesMuxers(t *testing.T) {
 
 	t.Run("mse", func(t *testing.T) {
 		hold.Store(false)
-		// Two samples are enough: the fragment of the key frame is written
-		// when the next frame arrives. A muxer that waits for five frames
-		// never sends moof.
+		// Several frames with increasing time still produce a fragment.
+		// That case does not prove a lone key frame leaves the init segment.
 		want := codec.Tag()
 		prev := s.openFn
 		s.openFn = func(ctx context.Context, streamID, channelID string) (server.Source, func(), error) {
@@ -222,6 +221,51 @@ func TestH265ReachesMuxers(t *testing.T) {
 			return
 		}
 		t.Fatal("mse init without moof")
+	})
+
+	t.Run("mse one key", func(t *testing.T) {
+		// One key frame, then no further accepted frame. The source stays
+		// open, so the fragment cannot be flushed by the stream ending.
+		want := codec.Tag()
+		prev := s.openFn
+		s.openFn = func(ctx context.Context, streamID, channelID string) (server.Source, func(), error) {
+			pkt := pkts[0]
+			pkt.Data = append([]byte(nil), pkt.Data...)
+			return &packetSource{ctx: ctx, codecs: []av.CodecData{codec}, pkts: []av.Packet{pkt}, hold: true}, func() {}, nil
+		}
+		t.Cleanup(func() { s.openFn = prev })
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		conn, br, _, err := ws.Dial(ctx, "ws"+strings.TrimPrefix(hs.URL, "http")+"/stream/demo/channel/0/mse")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		conn.SetDeadline(time.Now().Add(5 * time.Second))
+		var rd io.Reader = conn
+		if br != nil {
+			rd = br
+		}
+		for i := 0; i < 3; i++ {
+			payload, op, err := wsutil.ReadServerData(wsConn{Reader: rd, Writer: conn})
+			if err != nil {
+				t.Fatalf("mse one key read %d: %v", i, err)
+			}
+			switch i {
+			case 0:
+				if op != ws.OpText || string(payload) != want {
+					t.Fatalf("mse text %v %q want %q", op, payload, want)
+				}
+			case 1:
+				if op != ws.OpBinary || !bytesHas(payload, "ftyp") {
+					t.Fatalf("mse init %v %q", op, payload)
+				}
+			default:
+				if op != ws.OpBinary || !bytesHas(payload, "moof") || !bytesHas(payload, "mdat") {
+					t.Fatalf("mse one key moof %v mdat %v len %d", bytesHas(payload, "moof"), bytesHas(payload, "mdat"), len(payload))
+				}
+			}
+		}
 	})
 
 	t.Run("hlsll", func(t *testing.T) {
