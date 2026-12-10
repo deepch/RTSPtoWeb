@@ -18,7 +18,7 @@ func (s *Server) hlsPlaylist(w http.ResponseWriter, r *http.Request) {
 	if !s.allowStream(w, r, "HLS") {
 		return
 	}
-	live, err := s.tsSession(r.PathValue("uuid"), r.PathValue("channel"))
+	live, err := s.tsPlaylistSession(r.PathValue("uuid"), r.PathValue("channel"))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, 0, err.Error())
 		return
@@ -44,7 +44,7 @@ func (s *Server) hlsSegment(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	live, err := s.tsSession(r.PathValue("uuid"), r.PathValue("channel"))
+	live, err := s.tsSegmentSession(r.PathValue("uuid"), r.PathValue("channel"))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, 0, err.Error())
 		return
