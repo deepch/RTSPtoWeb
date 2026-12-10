@@ -131,7 +131,9 @@
       hls = null;
       video.onerror = () => schedule(video.error ? 'Video error ' + video.error.code : 'Video error');
       if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = url;
+        // The native player needs the master playlist. A bare media
+        // playlist has no CODECS, and Safari will not pick HEVC from it.
+        video.src = url.replace(/\/hls\/live\/index\.m3u8(?=\?|$)/, '/hls/live/master.m3u8');
         return;
       }
       if (window.Hls && Hls.isSupported()) {
@@ -157,8 +159,10 @@
     let queue = [];
     let started = false;
     let retry = null;
-    // Chrome has MediaSource and may append whenever a fragment arrives.
-    // ManagedMediaSource tells the page when appending is allowed.
+    // Chrome has MediaSource and appends as soon as a fragment arrives.
+    // ManagedMediaSource.streaming starts false, and startstreaming may
+    // not fire until something has been appended. Append until a real
+    // endstreaming event says to stop.
     let streaming = true;
     const stop = () => {
       dead = true;
@@ -229,18 +233,35 @@
       if (window.ManagedMediaSource) video.disableRemotePlayback = true;
       mse = new MS();
       if ('onstartstreaming' in mse && 'onendstreaming' in mse) {
-        streaming = typeof mse.streaming === 'boolean' ? mse.streaming : false;
         mse.addEventListener('startstreaming', () => { streaming = true; push(); });
         mse.addEventListener('endstreaming', () => { streaming = false; });
       }
       video.src = URL.createObjectURL(mse);
       const played = video.play?.();
       if (played && typeof played.catch === 'function') played.catch(() => {});
+      // Safari can refuse hvc1.1.6.L150 and still accept the same codec
+      // as another video/mp4 type. A refusal of that exact string does
+      // not drop the stream when one of those types is supported.
+      const videoMP4 = (mime) => {
+        const exact = 'video/mp4; codecs="' + mime + '"';
+        const types = [exact];
+        const hevc = 'hvc1.1.6.L150';
+        if (mime.indexOf(hevc) !== -1) {
+          ['hvc1.1.6.L150.B0', 'hvc1.1.6.L153.B0', 'hvc1', 'hev1.1.6.L150', 'hev1.1.6.L150.B0'].forEach((next) => {
+            types.push('video/mp4; codecs="' + mime.replace(hevc, next) + '"');
+          });
+        }
+        if (typeof MS.isTypeSupported !== 'function') return exact;
+        for (let i = 0; i < types.length; i += 1) {
+          if (MS.isTypeSupported(types[i])) return types[i];
+        }
+        return '';
+      };
       const useCodec = (mime) => {
         log('codec ' + mime);
-        const type = 'video/mp4; codecs="' + mime + '"';
-        if (typeof MS.isTypeSupported === 'function' && !MS.isTypeSupported(type)) {
-          schedule(type);
+        const type = videoMP4(mime);
+        if (!type) {
+          schedule('video/mp4; codecs="' + mime + '"');
           return;
         }
         try {

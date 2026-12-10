@@ -14,25 +14,64 @@ import (
 	"github.com/deepch/vdk/format/webrtcv4"
 )
 
-func (s *Server) hlsPlaylist(w http.ResponseWriter, r *http.Request) {
+func (s *Server) hlsMaster(w http.ResponseWriter, r *http.Request) {
 	if !s.allowStream(w, r, "HLS") {
 		return
 	}
-	live, err := s.tsPlaylistSession(r.PathValue("uuid"), r.PathValue("channel"))
+	run, err := s.mediaSession(r.PathValue("uuid"), r.PathValue("channel"), false)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, 0, err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	body := run.master()
+	if body == "" {
+		http.Error(w, "playlist not ready", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = io.WriteString(w, body)
+}
+
+func (s *Server) hlsPlaylist(w http.ResponseWriter, r *http.Request) {
+	if !s.allowStream(w, r, "HLS") {
+		return
+	}
+	run, err := s.mediaSession(r.PathValue("uuid"), r.PathValue("channel"), true)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, 0, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	if !live.wait(ctx) {
+	stop := s.keep(run, ctx)
+	defer stop()
+	if !run.waitPlaylist(ctx) {
 		http.Error(w, "playlist not ready", http.StatusServiceUnavailable)
 		return
 	}
 	s.note("ts", r.PathValue("uuid"), r.PathValue("channel"))
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = io.WriteString(w, live.playlist())
+	_, _ = io.WriteString(w, run.playlist())
+}
+
+func (s *Server) hlsInit(w http.ResponseWriter, r *http.Request) {
+	if !s.allowStream(w, r, "HLS") {
+		return
+	}
+	run, err := s.mediaSession(r.PathValue("uuid"), r.PathValue("channel"), false)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, 0, err.Error())
+		return
+	}
+	if run.mp == nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.note("ts", r.PathValue("uuid"), r.PathValue("channel"))
+	w.Header().Set("Content-Type", "video/mp4")
+	_, _ = w.Write(run.mp.initSegment())
 }
 
 func (s *Server) hlsSegment(w http.ResponseWriter, r *http.Request) {
@@ -44,18 +83,50 @@ func (s *Server) hlsSegment(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	live, err := s.tsSegmentSession(r.PathValue("uuid"), r.PathValue("channel"))
+	run, err := s.mediaSession(r.PathValue("uuid"), r.PathValue("channel"), false)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, 0, err.Error())
 		return
 	}
-	data, ok := live.segment(seq)
+	if run.ts == nil {
+		http.NotFound(w, r)
+		return
+	}
+	data, ok := run.ts.segment(seq)
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
 	s.note("ts", r.PathValue("uuid"), r.PathValue("channel"))
 	w.Header().Set("Content-Type", "video/MP2T")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) hlsFMP4Segment(w http.ResponseWriter, r *http.Request) {
+	if !s.allowStream(w, r, "HLS") {
+		return
+	}
+	seq, err := strconv.Atoi(r.PathValue("seq"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	run, err := s.mediaSession(r.PathValue("uuid"), r.PathValue("channel"), false)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, 0, err.Error())
+		return
+	}
+	if run.mp == nil {
+		http.NotFound(w, r)
+		return
+	}
+	data, ok := run.mp.segment(seq)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	s.note("ts", r.PathValue("uuid"), r.PathValue("channel"))
+	w.Header().Set("Content-Type", "video/mp4")
 	_, _ = w.Write(data)
 }
 
