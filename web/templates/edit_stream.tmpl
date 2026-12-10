@@ -1,151 +1,93 @@
-{{template "head.tmpl" .}}
-<div class="content-header">
-  <div class="container-fluid">
-    <div class="row mb-2">
-      <div class="col-sm-6">
-        <h1 class="m-0 text-dark">Edit stream</h1>
-      </div>
-      <div class="col-sm-6">
-        <ol class="breadcrumb float-sm-right">
-          <li class="breadcrumb-item"><a href="/">Home</a></li>
-          <li class="breadcrumb-item active">Edit stream</li>
-        </ol>
-      </div>
-    </div>
-  </div><!-- /.container-fluid -->
-</div>
-<input type="hidden" value="{{.uuid}}" id="uuid" />
-{{ $stream:= (index .streams .uuid)}}
-{{ $mainChannel := (index $stream.Channels "0") }}
-  <section class="content">
-    <div class="container-fluid">
-      <div class="row" id="streams-form-wrapper">
-        <div class="col-md-12">
-          <div class="card card-primary">
-            <div class="card-header">
-              <h3 class="card-title">Parameters<small> main</small></h3>
-            </div>
-            <form class="stream-form main-form">
-              <div class="card-body">
-                <div class="form-group">
-                  <label for="exampleInputEmail1">Stream name</label>
-                  <input type="text" class="form-control" name="stream-name" placeholder="Enter stream name" value="{{$stream.Name}}" id="stream-name">
-                  <small  class="form-text text-muted">You can choose any name for the stream, for example "My room" or  "Happy sausage"</small>
-                </div>
-                <div class="form-group">
-                  <label for="exampleInputPassword1">Stream url</label>
-                  <input type="text" name="stream-url" class="form-control"  placeholder="Enter stream url" value="{{$mainChannel.URL}}">
-                  <small  class="form-text text-muted">Enter rtsp address as instructed by your camera. Look like <code>rtsp://&lt;ip&gt;:&lt;port&gt;/path </code></small>
-                </div>
-                <div class="form-group">
-                  <label for="inputStatus">Stream type</label>
-                  <select class="form-control custom-select" name="stream-ondemand">
-                    <option selected disabled><small>Select One</small></option>
-                    <option value="1"
-                    {{ if eq $mainChannel.OnDemand true}}
-                      selected
-                    {{ end }}>On demand only</option>
-                    <option value="0" {{ if eq $mainChannel.OnDemand false}}
-                      selected
-                    {{ end }}>Persistent connection</option>
-                  </select>
-                  <small  class="form-text text-muted">On persistent connection, the server get data from the camera continuously. On demand, the server get data from the camera only when you click play button </small>
-                </div>
-                <div class="form-group">
-                  <div class="custom-control custom-switch">
-                    <input type="checkbox" class="custom-control-input" name="debug" id="debug-switch" {{ if eq $mainChannel.Debug true}}
-                      checked
-                    {{ end }}>
-                    <label class="custom-control-label" for="debug-switch">Enable debug</label>
-                  </div>
-                  <small  class="form-text text-muted">Select this options if you want get more data about the stream </small>
-                </div>
-              </div>
-            </form>
-          </div>
-          </div>
-          {{ if gt (len $stream.Channels) 1}}
-              {{ range $key, $value := $stream.Channels }}
-                {{ if ne $key "0"}}
-                <div class="col-12">
-                  <div class="card card-secondary">
-                    <div class="card-header">
-                      <h3 class="card-title">Sub channel<small> parameters</small></h3>
-                      <div class="card-tools">
-                      <button type="button" class="btn btn-tool" onclick="removeChannelDiv(this)"><i class="fas fa-times"></i></button>
-                      </div>
-                    </div>
-                      <div class="card-body">
-                      <form class="stream-form">
-                        <div class="form-group">
-                          <label for="exampleInputPassword1">Substream url</label>
-                          <input type="text" name="stream-url" class="form-control"  placeholder="Enter stream url" value="{{$value.URL}}" >
-                          <small  class="form-text text-muted">Enter rtsp address as instructed by your camera. Look like <code>rtsp://&lt;ip&gt;:&lt;port&gt;/path </code> </small>
-                        </div>
-                        <div class="form-group">
-
-                          <label for="inputStatus">Substream type</label>
-                          <select class="form-control custom-select" name="stream-ondemand">
-                          <option selected disabled><small>Select One</small></option>
-                          <option value="1"
-                          {{ if eq $value.OnDemand true}}
-                            selected
-                          {{ end }}>On demand only</option>
-                          <option value="0"
-                          {{ if eq $value.OnDemand false}}
-                            selected
-                          {{ end }}>Persistent connection</option>
-                        </select>
-                          <small  class="form-text text-muted">On persistent connection, the server get data from the camera continuously. On demand, the server get data from the camera only when you click play button </small>
-                        </div>
-                        <div class="form-group">
-                          <div class="custom-control custom-switch">
-                            <input type="checkbox" class="custom-control-input" name="debug" id="substream-debug-switch-{{$key}}" {{ if eq $value.Debug true}}
-                              checked
-                            {{ end }}>
-                            <label class="custom-control-label" for="substream-debug-switch-{{$key}}">Enable debug</label>
-                          </div>
-                          <small  class="form-text text-muted">Select this options if you want get more data about the stream </small>
-                        </div>
-                          </form>
-                      </div>
-                  </div>
-                  </div>
-                {{ end }}
-              {{ end }}
-          {{ end }}
+{{ template "head.tmpl" . }}
+{{ $stream := index .streams .uuid }}
+{{ $main := index $stream.Channels "0" }}
+<main class="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+  <h1 class="text-lg font-semibold tracking-tight">Edit stream</h1>
+  <p class="mt-1 text-sm text-slate-500">Saving replaces this stream's channels. The first block stays channel 0.</p>
+  <form id="stream-form" class="mt-4 space-y-4" data-mode="edit">
+    <div id="channels" class="space-y-4">
+      <fieldset class="channel-form rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+        <legend class="px-1 text-sm font-medium">Main channel</legend>
+        <div class="mt-3 space-y-4">
+          <label class="block text-sm">
+            <span class="font-medium">Name</span>
+            <input name="stream-name" type="text" autocomplete="off" value="{{ $stream.Name }}" class="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-500/15">
+          </label>
+          <label class="block text-sm">
+            <span class="font-medium">RTSP URL</span>
+            <input name="stream-url" type="text" required spellcheck="false" autocomplete="off" value="{{ $main.URL }}" class="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-900 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-500/15">
+          </label>
+          <label class="block text-sm">
+            <span class="font-medium">Connection</span>
+            <select name="stream-ondemand" class="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-500/15">
+              <option value="1" {{ if $main.OnDemand }}selected{{ end }}>On demand</option>
+              <option value="0" {{ if not $main.OnDemand }}selected{{ end }}>Persistent</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <input name="debug" type="checkbox" class="size-4 rounded border-slate-300" {{ if $main.Debug }}checked{{ end }}>
+            Debug
+          </label>
         </div>
-        <div class="row  mb-3">
-            <div class="col-12">
-              <button type="button" onclick="addChannel()" class="btn btn-secondary">Add channel</button>
-              <button type="button" onclick="editStreamSubmit()" class="btn btn-primary">Save stream</button>
-            </div>
-        </div>
-
+      </fieldset>
+      {{ range $key, $value := $stream.Channels }}
+        {{ if ne $key "0" }}
+        <fieldset class="channel-form rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+          <div class="flex items-center justify-between gap-3">
+            <legend class="px-1 text-sm font-medium">Channel {{ $key }}</legend>
+            <button type="button" data-remove-channel class="text-xs text-slate-500 hover:text-slate-900">Remove</button>
+          </div>
+          <div class="mt-3 space-y-4">
+            <label class="block text-sm">
+              <span class="font-medium">RTSP URL</span>
+              <input name="stream-url" type="text" required spellcheck="false" autocomplete="off" value="{{ $value.URL }}" class="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-900 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-500/15">
+            </label>
+            <label class="block text-sm">
+              <span class="font-medium">Connection</span>
+              <select name="stream-ondemand" class="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-500/15">
+                <option value="1" {{ if $value.OnDemand }}selected{{ end }}>On demand</option>
+                <option value="0" {{ if not $value.OnDemand }}selected{{ end }}>Persistent</option>
+              </select>
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input name="debug" type="checkbox" class="size-4 rounded border-slate-300" {{ if $value.Debug }}checked{{ end }}>
+              Debug
+            </label>
+          </div>
+        </fieldset>
+        {{ end }}
+      {{ end }}
     </div>
-  </section>
-
-{{template "foot.tmpl" .}}
-
-<script>
-
-function editStreamSubmit(){
-  var params = {
-    uuid:$('#uuid').val(),
-    name:$('#stream-name').val(),
-    channels:{}
-  }
-
-  $('.stream-form').each(function(i){
-    params.channels[i]={
-        url:$(this).find('input[name="stream-url"]').val(),
-        on_demand:Boolean(parseInt($(this).find('select[name="stream-ondemand"]').val())),
-        debug:Boolean($(this).find('input[name="debug"]').prop('checked')),
-    }
-    if(params.channels[i].on_demand==null){
-      params.channels[i].on_demand==true;
-    }
-  });
-  goRequest('edit', params.uuid, params);
-}
-</script>
+    <template id="channel-template">
+      <fieldset class="channel-form rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+        <div class="flex items-center justify-between gap-3">
+          <legend class="px-1 text-sm font-medium">Channel</legend>
+          <button type="button" data-remove-channel class="text-xs text-slate-500 hover:text-slate-900">Remove</button>
+        </div>
+        <div class="mt-3 space-y-4">
+          <label class="block text-sm">
+            <span class="font-medium">RTSP URL</span>
+            <input name="stream-url" type="text" required spellcheck="false" autocomplete="off" placeholder="rtsp://camera:554/sub" class="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-500/15">
+          </label>
+          <label class="block text-sm">
+            <span class="font-medium">Connection</span>
+            <select name="stream-ondemand" class="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-500/15">
+              <option value="1" selected>On demand</option>
+              <option value="0">Persistent</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <input name="debug" type="checkbox" class="size-4 rounded border-slate-300">
+            Debug
+          </label>
+        </div>
+      </fieldset>
+    </template>
+    <div class="flex flex-wrap gap-2">
+      <button type="button" id="add-channel" class="h-10 rounded-lg bg-white px-4 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200 transition hover:bg-slate-50">Add channel</button>
+      <button type="submit" class="h-10 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/30 active:scale-[0.98]">Save stream</button>
+    </div>
+    <p id="form-status" class="hidden text-sm" role="status"></p>
+  </form>
+</main>
+{{ template "foot.tmpl" . }}

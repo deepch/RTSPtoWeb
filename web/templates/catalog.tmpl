@@ -1,0 +1,31 @@
+<div id="stream-catalog" hidden>
+  {{ range $id, $stream := .streams }}
+  <div data-uuid="{{ $id }}" data-name="{{ $stream.Name }}">
+    {{ range $ch, $c := $stream.Channels }}
+    <i data-channel="{{ $ch }}"></i>
+    {{ end }}
+  </div>
+  {{ end }}
+</div>
+<div id="picker" class="fixed inset-0 z-20 hidden bg-slate-900/40">
+  <div class="absolute inset-y-0 right-0 flex w-full max-w-md flex-col bg-[#f6f7f9] shadow-xl">
+    <div class="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
+      <p class="text-sm font-medium">Choose a stream</p>
+      <button type="button" data-picker-close class="text-sm text-slate-500 hover:text-slate-900">Close</button>
+    </div>
+    <div class="flex-1 space-y-2 overflow-auto p-4">
+      {{ if .streams }}
+        {{ range $id, $stream := .streams }}
+          {{ range $ch, $c := $stream.Channels }}
+          <button type="button" data-pick data-uuid="{{ $id }}" data-channel="{{ $ch }}" data-name="{{ $stream.Name }}" class="flex w-full items-center justify-between gap-3 rounded-xl bg-white px-4 py-3 text-left text-sm shadow-sm ring-1 ring-slate-200 transition hover:ring-slate-300">
+            <span class="truncate font-medium">{{ $stream.Name }}</span>
+            <span class="shrink-0 text-xs text-slate-500">ch {{ $ch }}</span>
+          </button>
+          {{ end }}
+        {{ end }}
+      {{ else }}
+      <p class="rounded-lg border border-dashed border-slate-300 px-3 py-4 text-sm text-slate-500">No streams yet.</p>
+      {{ end }}
+    </div>
+  </div>
+</div>
