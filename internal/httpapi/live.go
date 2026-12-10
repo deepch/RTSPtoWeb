@@ -231,7 +231,7 @@ func (s *Server) tsSession(streamID, channelID string) (*tsLive, error) {
 	if err != nil {
 		return nil, err
 	}
-	run.touch()
+	run.touch(s.idleTimeout())
 	return run.ts, nil
 }
 
@@ -254,8 +254,22 @@ func (s *Server) llSession(streamID, channelID string) (*server.HLSLL, error) {
 	if err != nil {
 		return nil, err
 	}
-	run.touch()
+	run.touch(s.idleTimeout())
 	return run.hls, nil
+}
+
+// note starts the idle window again. The first playlist blocks until a
+// segment exists, and that wait is one group of pictures. Counting the
+// wait as idle drops the cutter before the client asks again, so the next
+// playlist is a new session and starts over at segment/0.
+func (s *Server) note(kind, streamID, channelID string) {
+	key := kind + "\x00" + streamID + "\x00" + channelID
+	s.mu.Lock()
+	run := s.live[key]
+	s.mu.Unlock()
+	if run != nil {
+		run.touch(s.idleTimeout())
+	}
 }
 
 func (s *Server) once(kind, streamID, channelID string, start func(context.Context, server.Source) (*running, error)) (*running, error) {
@@ -308,9 +322,16 @@ func (s *Server) once(kind, streamID, channelID string, start func(context.Conte
 	return run, err
 }
 
+func (s *Server) idleTimeout() time.Duration {
+	if s.idle > 0 {
+		return s.idle
+	}
+	return idleFor
+}
+
 func (s *Server) arm(key string, run *running) {
 	run.mu.Lock()
-	run.timer = time.AfterFunc(idleFor, func() {
+	run.timer = time.AfterFunc(s.idleTimeout(), func() {
 		run.stopTimer()
 		s.mu.Lock()
 		if s.live[key] == run {
@@ -322,11 +343,11 @@ func (s *Server) arm(key string, run *running) {
 	run.mu.Unlock()
 }
 
-func (run *running) touch() {
+func (run *running) touch(idle time.Duration) {
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	if run.timer != nil {
-		run.timer.Reset(idleFor)
+		run.timer.Reset(idle)
 	}
 }
 

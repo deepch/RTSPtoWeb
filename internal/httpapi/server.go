@@ -43,6 +43,8 @@ type Server struct {
 	// gather overrides WebRTC ICE gathering. Zero keeps the library default.
 	// Negative returns the answer without waiting.
 	gather time.Duration
+	// idle, when set, replaces the 20s cutter timeout. Tests use a short one.
+	idle time.Duration
 
 	root   context.Context
 	cancel context.CancelFunc
