@@ -69,8 +69,14 @@ func item01Config(t *testing.T) {
 		if !strings.Contains(string(out), "-config") {
 			t.Errorf("-h does not list -config:\n%s", out)
 		}
-		if got := strings.Contains(string(out), "-debug"); got != debugFlagListed {
-			t.Errorf("-debug listed=%v, want %v (Table 6)\n%s", got, debugFlagListed, out)
+		help := string(out)
+		i := strings.Index(help, "-debug")
+		listed := i >= 0
+		if debugFlagWorks && !listed {
+			t.Errorf("-debug not listed in -h:\n%s", help)
+		}
+		if !debugFlagWorks && listed && !strings.Contains(strings.ToLower(help[i:min(len(help), i+200)]), "ignored") {
+			t.Errorf("-debug listed as a working flag; plan 1.4.1 removes it (Table 6):\n%s", help)
 		}
 	})
 	t.Run("legacy_keys_warning", func(t *testing.T) {

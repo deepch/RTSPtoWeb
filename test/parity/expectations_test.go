@@ -117,11 +117,11 @@ type tokenPath struct {
 
 var tokenPaths = []tokenPath{
 	{"hls_playlist", "HLS", true},
-	{"hls_segment", "HLS", false},     // master hole: TS segments not checked
-	{"hlsll_playlist", "HLS", false},  // master hole
+	{"hls_segment", "HLS", false},    // master hole: TS segments not checked
+	{"hlsll_playlist", "HLS", false}, // master hole
 	{"hlsll_init", "HLS", true},
-	{"hlsll_segment", "HLS", false},   // master hole
-	{"hlsll_part", "HLS", false},      // master hole
+	{"hlsll_segment", "HLS", false}, // master hole
+	{"hlsll_part", "HLS", false},    // master hole
 	{"mse", "WS", true},
 	{"webrtc", "WebRTC", true},
 	{"save", "save", true},
@@ -173,8 +173,10 @@ var deadKeysSaved = pick(true, false)
 // server.defaults); master stays silent.
 var legacyKeyWarning = pick(false, true)
 
-// debugFlagListed: master lists -debug in -h; refactor removed it (1.4.1).
-var debugFlagListed = pick(true, false)
+// debugFlagWorks: master lists -debug in -h as a working switch. Refactor
+// (1.4.1 "-debug убирается") either drops it or keeps it only so old command
+// lines start, described as ignored.
+var debugFlagWorks = pick(true, false)
 
 // ---------------------------------------------------------------------------
 // Table 7. HLS (owner decision 2, plan 1.4.1, #415).
