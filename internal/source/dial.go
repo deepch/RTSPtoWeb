@@ -1,32 +1,37 @@
 // Package source picks the relay.Dialer for a channel URL by its scheme.
 //
 // rtsp://, rtsps:// and srt:// go to vdk av/relay (DialRTSP, DialSRT), the
-// same choice as the default dialer of relay.Options. rtmp:// and dvrip://
-// channels load from the config but fail here with ErrNotYet, which relay
-// keeps as the stream error, until their input is added (plan stage 5:
-// RTMPtoWebRTC internal/server/dial.go, DVRIPtoWebRTC internal/dvrip/dial.go).
+// same choice as the default dialer of relay.Options. rtmp:// and rtmps://
+// go to DialRTMP over vdk format/rtmp (from RTMPtoWebRTC
+// internal/server/dial.go @ ea16376), dvrip:// to DialDVRIP over vdk
+// format/dvrip (from DVRIPtoWebRTC internal/dvrip/dial.go @ 9ccb5a9).
 package source
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/deepch/vdk/av/relay"
 )
 
-// ErrNotYet is returned for schemes whose input is not available yet.
-var ErrNotYet = errors.New("input is not supported yet")
+// The dialers by scheme; tests replace them.
+var (
+	dialRTSP  relay.Dialer = relay.DialRTSP
+	dialSRT   relay.Dialer = relay.DialSRT
+	dialRTMP  relay.Dialer = DialRTMP
+	dialDVRIP relay.Dialer = DialDVRIP
+)
 
 // Dial is a relay.Dialer that chooses by URL scheme.
 func Dial(cfg relay.Config) (relay.Source, error) {
-	switch scheme := Scheme(cfg.URL); scheme {
+	switch Scheme(cfg.URL) {
 	case "srt":
-		return relay.DialSRT(cfg)
-	case "rtmp", "rtmps", "dvrip":
-		return nil, fmt.Errorf("%s://: %w", scheme, ErrNotYet)
+		return dialSRT(cfg)
+	case "rtmp", "rtmps":
+		return dialRTMP(cfg)
+	case "dvrip":
+		return dialDVRIP(cfg)
 	default:
-		return relay.DialRTSP(cfg)
+		return dialRTSP(cfg)
 	}
 }
 
