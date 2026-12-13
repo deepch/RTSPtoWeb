@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"slices"
@@ -129,6 +130,16 @@ func TestPostNeedsJSON(t *testing.T) {
 		if st, p := envelope(t, got); got.code != http.StatusUnsupportedMediaType || st != 0 || p != errNotJSON.Error() {
 			t.Errorf("Content-Type %q: %d %s", ct, got.code, got.body)
 		}
+	}
+	// no Content-Type header at all
+	req := httptest.NewRequest("POST", "/stream/a/add", strings.NewReader(`{"name":"A"}`))
+	w := httptest.NewRecorder()
+	e.srv.ServeHTTP(w, req)
+	if _, set := req.Header["Content-Type"]; set || w.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("no Content-Type header: %d %s", w.Code, w.Body)
+	}
+	if _, found := e.reg.Stream("a"); found {
+		t.Error("stream added without Content-Type")
 	}
 	if got := e.do("POST", "/stream/a/add", `{"name":"A"}`, "Content-Type", "application/json; charset=utf-8"); got.code != http.StatusOK {
 		t.Errorf("with charset: %d %s", got.code, got.body)
