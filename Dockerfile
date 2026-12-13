@@ -6,8 +6,8 @@
 # - distroless static has no linux/386 and linux/arm/v6 images, so those two
 #   get a scratch image holding what distroless static holds: CA certificates,
 #   tzdata, /etc/passwd and /etc/group with root and nonroot, /tmp;
-# - config stays at /config/config.json and web/ at /app/web as in the master
-#   image, and save/ (MP4 recordings) is a volume.
+# - config stays at /config/config.json as in the master image; web/ is not
+#   copied (it is embedded with go:embed), and save/ (MP4 recordings) is a volume.
 
 ARG TARGETARCH
 ARG TARGETVARIANT
@@ -48,7 +48,6 @@ FROM base-scratch AS base-armv6
 FROM base-${TARGETARCH}${TARGETVARIANT}
 WORKDIR /app
 COPY --from=build /rtsptoweb /app/rtsptoweb
-COPY web /app/web
 COPY config.json /config/config.json
 # MP4 recordings are written to save/ under the working directory.
 VOLUME /app/save
