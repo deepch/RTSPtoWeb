@@ -2,8 +2,8 @@ package server
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -22,28 +22,23 @@ const (
 	ProtoSave   = "save"
 )
 
-// basicAuth closes h when http_login and http_password are both set, as
-// gin.BasicAuth did in master.
+// basicAuth closes h when http_login and http_password are both set. Like
+// gin.BasicAuth in master, it compares the Authorization header with the
+// expected one in constant time.
 func (s *Server) basicAuth(h http.Handler) http.Handler {
 	login, password := s.opts.Config.Server.HTTPLogin, s.opts.Config.Server.HTTPPassword
 	if login == "" || password == "" {
 		return h
 	}
+	want := []byte("Basic " + base64.StdEncoding.EncodeToString([]byte(login+":"+password)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		u, p, ok := r.BasicAuth()
-		if !ok || !equal(u, login) || !equal(p, password) {
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
 			w.Header().Set("WWW-Authenticate", `Basic realm="Authorization Required"`)
 			writeJSON(w, http.StatusUnauthorized, message{Status: 0, Payload: errNotAuthenticate.Error()})
 			return
 		}
 		h.ServeHTTP(w, r)
 	})
-}
-
-// equal compares in constant time, also for strings of different length.
-func equal(a, b string) bool {
-	ha, hb := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
-	return subtle.ConstantTimeCompare(ha[:], hb[:]) == 1
 }
 
 // tokenRequest and tokenResponse are the token backend protocol of master
