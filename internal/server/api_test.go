@@ -102,8 +102,57 @@ func TestSaveError(t *testing.T) {
 	e := newEnv(t, emptyConfig)
 	e.srv.opts.ConfigPath = e.path + ".missing-dir/config.json"
 	got := e.do("POST", "/stream/a/add", `{"name":"A"}`)
-	if st, _ := envelope(t, got); got.code != http.StatusInternalServerError || st != 0 {
-		t.Errorf("got %d %s", got.code, got.body)
+	if st, p := envelope(t, got); got.code != http.StatusInternalServerError || st != 0 || p != "internal server error" {
+		t.Errorf("got %d %s", got.code, got.body) // the path stays in the log
+	}
+}
+
+// TestBodyLimit: a body over 1 MB is refused with 413.
+func TestBodyLimit(t *testing.T) {
+	e := newEnv(t, emptyConfig)
+	big := `{"name":"` + strings.Repeat("x", maxBody) + `"}`
+	got := e.do("POST", "/stream/a/add", big)
+	if st, _ := envelope(t, got); got.code != http.StatusRequestEntityTooLarge || st != 0 {
+		t.Errorf("got %d %.200s", got.code, got.body)
+	}
+	if _, found := e.reg.Stream("a"); found {
+		t.Error("stream added")
+	}
+}
+
+// TestPostNeedsJSON: a POST to the API without Content-Type
+// application/json is 415, so a cross-site form cannot reach it.
+func TestPostNeedsJSON(t *testing.T) {
+	e := newEnv(t, emptyConfig)
+	for _, ct := range []string{"text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", "", "application/json-ish"} {
+		got := e.do("POST", "/stream/a/add", `{"name":"A"}`, "Content-Type", ct)
+		if st, p := envelope(t, got); got.code != http.StatusUnsupportedMediaType || st != 0 || p != errNotJSON.Error() {
+			t.Errorf("Content-Type %q: %d %s", ct, got.code, got.body)
+		}
+	}
+	if got := e.do("POST", "/stream/a/add", `{"name":"A"}`, "Content-Type", "application/json; charset=utf-8"); got.code != http.StatusOK {
+		t.Errorf("with charset: %d %s", got.code, got.body)
+	}
+	if got := e.do("GET", "/stream/a/delete", ""); got.code != http.StatusOK {
+		t.Errorf("GET needs no Content-Type: %d", got.code)
+	}
+}
+
+// TestWarnOneCredential: only one of http_login and http_password logs a
+// warning at start.
+func TestWarnOneCredential(t *testing.T) {
+	var buf strings.Builder
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	defer slog.SetDefault(old)
+	newEnv(t, `{"server": {"http_password": "p"}, "streams": {}}`)
+	if !strings.Contains(buf.String(), "only one of http_login and http_password") {
+		t.Errorf("no warning: %q", buf.String())
+	}
+	buf.Reset()
+	newEnv(t, `{"server": {"http_login": "u", "http_password": "p"}, "streams": {}}`)
+	if strings.Contains(buf.String(), "only one") {
+		t.Errorf("warning with both set: %q", buf.String())
 	}
 }
 
@@ -177,10 +226,26 @@ func TestPasswordMask(t *testing.T) {
 	if url("0") != "rtsp://user:secret@cam/live?a=1&b=2" || url("1") != "rtsp://user:secret@cam/sub" {
 		t.Errorf("password lost: %q %q", url("0"), url("1"))
 	}
-	// a new password replaces; another host without password is taken as sent
-	edit(`{"channels": {"0": {"url": "rtsp://user:new@cam/live?a=1&b=2"}, "1": {"url": "rtsp://user@other/sub"}}}`)
-	if url("0") != "rtsp://user:new@cam/live?a=1&b=2" || url("1") != "rtsp://user@other/sub" {
+	// a new password replaces
+	edit(`{"channels": {"0": {"url": "rtsp://user:new@cam/live?a=1&b=2"}, "1": {"url": "rtsp://user:***@cam/sub"}}}`)
+	if url("0") != "rtsp://user:new@cam/live?a=1&b=2" || url("1") != "rtsp://user:secret@cam/sub" {
 		t.Errorf("not replaced: %q %q", url("0"), url("1"))
+	}
+	// the stored password does not go to another host: 400, nothing changes
+	for _, body := range []string{
+		`{"channels": {"0": {"url": "rtsp://user:***@evil/live"}, "1": {"url": "rtsp://user:***@cam/sub"}}}`,
+		`{"channels": {"0": {"url": "rtsp://user:new@cam/live?a=1&b=2"}, "1": {"url": "rtsp://user@evil/sub"}}}`,
+	} {
+		got := e.do("POST", "/stream/s/edit", body)
+		if _, p := envelope(t, got); got.code != http.StatusBadRequest || !strings.Contains(p.(string), "password required for a new address") {
+			t.Errorf("edit to another host: %d %s", got.code, got.body)
+		}
+	}
+	if got := e.do("POST", "/stream/s/channel/1/edit", `{"url": "rtsps://user:***@cam/sub"}`); got.code != http.StatusBadRequest {
+		t.Errorf("channel edit rtsp to rtsps: %d %s", got.code, got.body)
+	}
+	if url("1") != "rtsp://user:secret@cam/sub" || strings.Contains(e.reg.Streams()["s"].Channels["0"].URL, "evil") {
+		t.Errorf("refused edit changed the stream: %v", e.reg.Streams()["s"])
 	}
 	// channel edit: *** keeps
 	if got := e.do("POST", "/stream/s/channel/0/edit", `{"url": "rtsp://user:***@cam/live?a=1&b=2&c=3"}`); got.code != http.StatusOK {
@@ -196,14 +261,24 @@ func TestPasswordMask(t *testing.T) {
 
 func TestMaskURL(t *testing.T) {
 	for in, want := range map[string]string{
-		"rtsp://u:p@h/x":                 "rtsp://u:***@h/x",
-		"rtsp://u:p@ss@h:554/x?a=1&b=@2": "rtsp://u:***@h:554/x?a=1&b=@2",
-		"rtsp://u@h/x":                   "rtsp://u@h/x",
-		"rtsp://u:@h/x":                  "rtsp://u:@h/x",
-		"rtsp://h/x?user=a:b@c":          "rtsp://h/x?user=a:b@c",
-		"srt://h:9000?passphrase=x":      "srt://h:9000?passphrase=x",
-		"not a url":                      "not a url",
-		"":                               "",
+		"rtsp://u:p@h/x":          "rtsp://u:***@h/x",
+		"rtsp://u:p@ss@h:554/x?a": "rtsp://u:***@h:554/x?a",
+		// an @ in the query after a password hides more than the password
+		// (the rule is: up to the last @), never less; edit puts it back
+		"rtsp://u:p@h:554/x?a=1&b=@2":            "rtsp://u:***@2",
+		"rtsp://admin:pa/ss@10.0.0.1/s":          "rtsp://admin:***@10.0.0.1/s",
+		"rtsp://admin:pa#ss@10.0.0.1/s":          "rtsp://admin:***@10.0.0.1/s",
+		"rtsp://admin:pa?ss@10.0.0.1/s":          "rtsp://admin:***@10.0.0.1/s",
+		"rtsp://u@h/x":                           "rtsp://u@h/x",
+		"rtsp://u:@h/x":                          "rtsp://u:@h/x",
+		"rtsp://h/x?user=a/b@c":                  "rtsp://h/x?user=a/b@c",
+		"rtsp://u@h/x?mail=a/b@c":                "rtsp://u@h/x?mail=a/b@c",
+		"srt://h:9000?passphrase=x":              "srt://h:9000?passphrase=x",
+		"rtsp://h/x?user=admin&password=s3&ch=1": "rtsp://h/x?user=admin&password=***&ch=1",
+		"rtsp://h/x?PWD=s3#f":                    "rtsp://h/x?PWD=***#f",
+		"rtsp://u:p@h/x?pass=s3&pass=":           "rtsp://u:***@h/x?pass=***&pass=",
+		"not a url":                              "not a url",
+		"":                                       "",
 	} {
 		if got := maskURL(in); got != want {
 			t.Errorf("maskURL(%q) = %q, want %q", in, got, want)
@@ -212,20 +287,40 @@ func TestMaskURL(t *testing.T) {
 }
 
 func TestKeepPassword(t *testing.T) {
-	const old = "rtsp://u:p@h/x?a=1"
+	const old = "rtsp://u:p@h:554/x?a=1"
 	for _, tc := range []struct{ in, old, want string }{
-		{"rtsp://u:***@h/x?a=1", old, old},
-		{"rtsp://u:***@h2/y", old, "rtsp://u:p@h2/y"},
-		{"rtsp://u@h/x?a=2", old, "rtsp://u:p@h/x?a=2"},
-		{"rtsp://u:@h/x", old, "rtsp://u:p@h/x"},
-		{"rtsp://u@h/other", old, "rtsp://u@h/other"},
-		{"rtsp://v@h/x", old, "rtsp://v@h/x"},
-		{"rtsp://u:q@h/x", old, "rtsp://u:q@h/x"},
-		{"rtsp://h/x", old, "rtsp://h/x"},
-		{"rtsp://u:***@h/x", "rtsp://h/x", "rtsp://u:***@h/x"},
+		{"rtsp://u:***@h:554/x?a=1", old, old},
+		{"rtsp://u:***@h:554/y?b=2", old, "rtsp://u:p@h:554/y?b=2"}, // path and query may change
+		{"rtsp://u@h:554/x?a=2", old, "rtsp://u:p@h:554/x?a=2"},
+		{"rtsp://u:@h:554/x", old, "rtsp://u:p@h:554/x"},
+		{"RTSP://u:***@H:554/x", old, "RTSP://u:p@H:554/x"},
+		{"rtsp://u:q@h2/x", old, "rtsp://u:q@h2/x"}, // a new password goes anywhere
+		{"rtsp://h2/x", old, "rtsp://h2/x"},         // no credentials
+		{"rtsp://v@h/x", "rtsp://h/x", "rtsp://v@h/x"},
+		{"rtsp://admin:***@10.0.0.1/s", "rtsp://admin:pa/ss@10.0.0.1/s", "rtsp://admin:pa/ss@10.0.0.1/s"},
+		{"rtsp://admin:***@10.0.0.1/s", "rtsp://admin:pa#ss@10.0.0.1/s", "rtsp://admin:pa#ss@10.0.0.1/s"},
+		{"rtsp://admin:***@10.0.0.1/s", "rtsp://admin:pa?ss@10.0.0.1/s", "rtsp://admin:pa?ss@10.0.0.1/s"},
+		{"rtsp://u:***@2", "rtsp://u:p@h:554/x?a=1&b=@2", "rtsp://u:p@h:554/x?a=1&b=@2"},
+		{"rtsp://h/x?user=a&password=***", "rtsp://h/x?user=a&password=s3", "rtsp://h/x?user=a&password=s3"},
+		{"rtsp://h/y?pwd=***&ch=2", "rtsp://h/x?ch=1&PWD=s3", "rtsp://h/y?pwd=s3&ch=2"},
 	} {
-		if got := keepPassword(tc.in, tc.old); got != tc.want {
-			t.Errorf("keepPassword(%q, %q) = %q, want %q", tc.in, tc.old, got, tc.want)
+		got, err := keepPassword(tc.in, tc.old)
+		if err != nil || got != tc.want {
+			t.Errorf("keepPassword(%q, %q) = %q, %v, want %q", tc.in, tc.old, got, err, tc.want)
+		}
+	}
+	for _, tc := range []struct{ in, old string }{
+		{"rtsp://u:***@h2/y", old},         // another host
+		{"rtsp://u:***@h:8554/x?a=1", old}, // another port
+		{"rtsp://v:***@h:554/x?a=1", old},  // another user
+		{"rtsps://u:***@h:554/x?a=1", old}, // rtsp to rtsps
+		{"rtsp://u@h2:554/x", old},         // missing password, another host
+		{"rtsp://u:***@h/x", "rtsp://h/x"}, // nothing stored
+		{"rtsp://h2/x?password=***", "rtsp://h/x?password=s3"},
+		{"rtsp://h/x?password=***", "rtsp://h/x"}, // nothing stored
+	} {
+		if got, err := keepPassword(tc.in, tc.old); err != errPasswordRequired {
+			t.Errorf("keepPassword(%q, %q) = %q, %v, want errPasswordRequired", tc.in, tc.old, got, err)
 		}
 	}
 }

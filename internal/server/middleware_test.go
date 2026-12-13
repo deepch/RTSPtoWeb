@@ -243,6 +243,17 @@ func TestCORS(t *testing.T) {
 	if h := got.header.Get("Access-Control-Allow-Origin"); h != "" {
 		t.Errorf("other origin allowed: %q", h)
 	}
+
+	// "*" in the list is any origin, never with credentials
+	for _, list := range []string{`["*"]`, `["https://a.example", "*"]`} {
+		e := newEnv(t, `{"server": {"cross_origin_domains": `+list+`}, "streams": {}}`)
+		for _, origin := range []string{"https://a.example", "https://evil.example"} {
+			h := e.do("GET", "/streams", "", "Origin", origin).header
+			if h.Get("Access-Control-Allow-Origin") != "*" || h.Get("Access-Control-Allow-Credentials") != "" {
+				t.Errorf("%s, origin %s: %v", list, origin, h)
+			}
+		}
+	}
 	for _, p := range []string{"/streams", "/stream/a/add", "/stream/a/channel/0/webrtc", "/anything"} {
 		got := e.do("OPTIONS", p, "", "Origin", "https://a.example")
 		if got.code != http.StatusNoContent || got.body != "" {

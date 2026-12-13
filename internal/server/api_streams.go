@@ -2,6 +2,9 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/deepch/RTSPtoWeb/internal/config"
@@ -102,7 +105,7 @@ func (s *Server) streamInfo(w http.ResponseWriter, r *http.Request) {
 func (s *Server) streamAdd(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("uuid")
 	var st config.Stream
-	if err := decode(r, &st); err != nil {
+	if err := decode(w, r, &st); err != nil {
 		fail(w, r, err)
 		return
 	}
@@ -120,7 +123,7 @@ func (s *Server) streamAdd(w http.ResponseWriter, r *http.Request) {
 func (s *Server) streamEdit(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("uuid")
 	var st config.Stream
-	if err := decode(r, &st); err != nil {
+	if err := decode(w, r, &st); err != nil {
 		fail(w, r, err)
 		return
 	}
@@ -131,7 +134,11 @@ func (s *Server) streamEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		for n, ch := range st.Channels {
 			if o, ok := old.Channels[n]; ok {
-				ch.URL = keepPassword(ch.URL, o.URL)
+				url, err := keepPassword(ch.URL, o.URL)
+				if err != nil {
+					return badRequest{fmt.Errorf("channel %q: %w", n, err)}
+				}
+				ch.URL = url
 				st.Channels[n] = ch
 			}
 		}
@@ -176,7 +183,7 @@ type multiAddRequest struct {
 // a status per stream, and status 0 overall when one of them failed.
 func (s *Server) streamsMultiAdd(w http.ResponseWriter, r *http.Request) {
 	var req multiAddRequest
-	if err := decode(r, &req); err != nil {
+	if err := decode(w, r, &req); err != nil {
 		fail(w, r, err)
 		return
 	}
@@ -196,7 +203,7 @@ func (s *Server) streamsMultiAdd(w http.ResponseWriter, r *http.Request) {
 // streamsMultiDelete deletes the streams listed in the body.
 func (s *Server) streamsMultiDelete(w http.ResponseWriter, r *http.Request) {
 	var ids []string
-	if err := decode(r, &ids); err != nil {
+	if err := decode(w, r, &ids); err != nil {
 		fail(w, r, err)
 		return
 	}
@@ -215,7 +222,10 @@ func (s *Server) multi(w http.ResponseWriter, r *http.Request, ids []string, op 
 	status, changed := 1, false
 	for _, id := range ids {
 		if err := op(id); err != nil {
-			_, text := errorOf(err)
+			code, text := errorOf(err)
+			if code >= http.StatusInternalServerError {
+				slog.Error("http: request failed", "method", r.Method, "path", r.URL.Path, "stream", id, "err", err)
+			}
 			resp[id] = message{Status: 0, Payload: text}
 			status = 0
 			continue
@@ -266,9 +276,18 @@ func (s *Server) check(id string, st config.Stream) error {
 	return nil
 }
 
-// decode reads a JSON body as gin's BindJSON did; an error is a 400.
-func decode(r *http.Request, v any) error {
+// maxBody limits a request body; a config of many streams fits easily.
+const maxBody = 1 << 20
+
+// decode reads a JSON body as gin's BindJSON did; an error is a 400, a body
+// over maxBody a 413.
+func decode(w http.ResponseWriter, r *http.Request, v any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return err
+		}
 		return badRequest{err}
 	}
 	return nil

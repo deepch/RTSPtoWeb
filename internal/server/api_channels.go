@@ -50,7 +50,7 @@ func (s *Server) channelCodec(w http.ResponseWriter, r *http.Request) {
 func (s *Server) channelAdd(w http.ResponseWriter, r *http.Request) {
 	id, n := r.PathValue("uuid"), r.PathValue("channel")
 	var ch config.Channel
-	if err := decode(r, &ch); err != nil {
+	if err := decode(w, r, &ch); err != nil {
 		fail(w, r, err)
 		return
 	}
@@ -71,7 +71,7 @@ func (s *Server) channelAdd(w http.ResponseWriter, r *http.Request) {
 func (s *Server) channelEdit(w http.ResponseWriter, r *http.Request) {
 	id, n := r.PathValue("uuid"), r.PathValue("channel")
 	var ch config.Channel
-	if err := decode(r, &ch); err != nil {
+	if err := decode(w, r, &ch); err != nil {
 		fail(w, r, err)
 		return
 	}
@@ -84,7 +84,11 @@ func (s *Server) channelEdit(w http.ResponseWriter, r *http.Request) {
 		if !found {
 			return errStreamNotFound
 		}
-		ch.URL = keepPassword(ch.URL, old.URL)
+		url, err := keepPassword(ch.URL, old.URL)
+		if err != nil {
+			return badRequest{err}
+		}
+		ch.URL = url
 		if err := s.checkChannel(id, n, ch); err != nil {
 			return err
 		}

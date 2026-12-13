@@ -146,7 +146,7 @@ func recoverPanics(h http.Handler) http.Handler {
 				panic(p)
 			}
 			slog.Error("http: panic", "method", r.Method, "path", r.URL.Path, "panic", p)
-			writeJSON(w, http.StatusInternalServerError, message{Status: 0, Payload: "internal error"})
+			writeJSON(w, http.StatusInternalServerError, message{Status: 0, Payload: errInternal.Error()})
 		}()
 		h.ServeHTTP(w, r)
 	})

@@ -12,6 +12,8 @@
 package server
 
 import (
+	"log/slog"
+	"mime"
 	"net/http"
 	"slices"
 	"sync"
@@ -67,6 +69,9 @@ func New(reg *streams.Registry, opts Options) *Server {
 		mux:   http.NewServeMux(),
 		token: &http.Client{Timeout: opts.TokenTimeout},
 	}
+	if srv := opts.Config.Server; (srv.HTTPLogin == "") != (srv.HTTPPassword == "") {
+		slog.Warn("only one of http_login and http_password is set: Basic Auth is off, the API is open")
+	}
 	s.routes()
 	// Order: recover, log, CORS and OPTIONS, then the routes with their
 	// authorization. A preflight carries no credentials, so OPTIONS is
@@ -117,10 +122,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) cors(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	origins := s.opts.Config.Server.CrossOriginDomains
-	if origin := r.Header.Get("Origin"); len(origins) == 0 {
+	if origin := r.Header.Get("Origin"); len(origins) == 0 || slices.Contains(origins, "*") {
+		// Any origin, never with credentials: a page on any site must not
+		// call the API with the viewer's Basic Auth.
 		h.Set("Access-Control-Allow-Origin", "*")
-	} else if origin != "" && (slices.Contains(origins, origin) || slices.Contains(origins, "*")) {
-		// Credentials are only valid with an explicit origin (PR #242).
+	} else if origin != "" && slices.Contains(origins, origin) {
+		// Credentials only for an explicitly listed origin (PR #242).
 		h.Set("Access-Control-Allow-Origin", origin)
 		h.Set("Access-Control-Allow-Credentials", "true")
 		h.Add("Vary", "Origin")
@@ -134,9 +141,26 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
-// api registers a management route: Basic Auth when it is configured.
+// api registers a management route: Basic Auth when it is configured, and
+// a POST must say Content-Type: application/json. A form on another site
+// cannot send that without a CORS preflight, so it cannot change streams
+// with the viewer's credentials.
 func (s *Server) api(pattern string, h http.HandlerFunc) {
-	s.mux.Handle(pattern, s.basicAuth(h))
+	s.mux.Handle(pattern, s.basicAuth(requireJSON(h)))
+}
+
+// requireJSON answers 415 to a POST without a JSON Content-Type.
+func requireJSON(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if err != nil || mt != "application/json" {
+				fail(w, r, errNotJSON)
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // page registers a UI page (stage 6): Basic Auth only with http_auth.

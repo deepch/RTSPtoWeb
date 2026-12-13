@@ -31,6 +31,8 @@ var (
 	errUnauthorized    = errors.New("stream request unauthorized")
 	errNotFound        = errors.New("not found")
 	errNotAuthenticate = errors.New("unauthorized")
+	errNotJSON         = errors.New("content type must be application/json")
+	errInternal        = errors.New("internal server error")
 )
 
 // badRequest marks an error in the request body.
@@ -50,7 +52,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 		slog.Error("http: encode answer", "err", err)
 		code = http.StatusInternalServerError
 		buf.Reset()
-		buf.WriteString(`{"status":0,"payload":"internal error"}`)
+		buf.WriteString(`{"status":0,"payload":"internal server error"}`)
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
@@ -77,7 +79,10 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 // 500 to all of them; the codes follow the refactor plan 1.4 and 1.4.1.
 func errorOf(err error) (int, string) {
 	var bad badRequest
+	var tooBig *http.MaxBytesError
 	switch {
+	case errors.As(err, &tooBig):
+		return http.StatusRequestEntityTooLarge, err.Error()
 	case errors.As(err, &bad):
 		return http.StatusBadRequest, bad.Error()
 	case errors.Is(err, streams.ErrStreamNotFound), errors.Is(err, streams.ErrChannelNotFound), errors.Is(err, errStreamNotFound):
@@ -91,6 +96,9 @@ func errorOf(err error) (int, string) {
 		return http.StatusServiceUnavailable, errCodecNotReady.Error()
 	case errors.Is(err, errNotFound):
 		return http.StatusNotFound, err.Error()
+	case errors.Is(err, errNotJSON):
+		return http.StatusUnsupportedMediaType, err.Error()
 	}
-	return http.StatusInternalServerError, err.Error()
+	// The details, such as a path of the config file, go to the log only.
+	return http.StatusInternalServerError, errInternal.Error()
 }
