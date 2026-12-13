@@ -1,6 +1,8 @@
 # Source: github.com/deepch/RTSPtoWebRTC .github/workflows/go.yml @ 46e6452
 # Adapted for RTSPtoWeb: runs on the refactor branch, no end-to-end step yet,
-# cross-compile targets extended to the Docker platforms (386, arm v6/v7).
+# cross-compile targets extended to the Docker platforms (386, arm v6/v7),
+# and a docker job that builds the image for all five platforms without
+# pushing it and runs the amd64 image with the save volume.
 name: Go
 
 on:
@@ -32,5 +34,27 @@ jobs:
             IFS=/ read -r os arch arm <<< "$target"
             CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOARM=$arm go build -o /dev/null . || exit 1
           done
-      - name: Docker image builds
-        run: docker build -t rtsptoweb .
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v3.7.0
+      - uses: docker/setup-buildx-action@v3.12.0
+      - name: Build for all platforms, no push
+        uses: docker/build-push-action@v6.19.2
+        with:
+          context: .
+          platforms: linux/386,linux/amd64,linux/arm/v6,linux/arm/v7,linux/arm64/v8
+          push: false
+      - name: Run the image with the save volume
+        run: |
+          docker build -t rtsptoweb .
+          docker run -d --name rtsptoweb -p 8083:8083 -v rtsptoweb-save:/app/save rtsptoweb
+          for i in $(seq 20); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' localhost:8083/) && [ "$code" != 000 ] && break
+            sleep 1
+          done
+          docker logs rtsptoweb
+          echo "HTTP $code"
+          [ "$(docker inspect -f '{{.State.Running}}' rtsptoweb)" = true ] && [ "$code" != 000 ]
