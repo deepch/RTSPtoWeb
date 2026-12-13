@@ -1,0 +1,38 @@
+# Source: github.com/deepch/RTSPtoWebRTC .github/workflows/go.yml @ 46e6452
+# Adapted for RTSPtoWeb: runs on the refactor branch, no end-to-end step yet,
+# cross-compile targets extended to the Docker platforms (386, arm v6/v7).
+name: Go
+
+on:
+  push:
+    branches: [master, refactor]
+  pull_request:
+    branches: [master, refactor]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Format
+        # TODO(stage 1): remove continue-on-error; the old code it flags is replaced in stage 1.
+        continue-on-error: true
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: Vet
+        run: go vet ./...
+      - name: Unit tests with the race detector
+        run: go test -race -short ./...
+      - name: Cross-compile
+        run: |
+          for target in linux/386 linux/amd64 linux/arm/6 linux/arm/7 linux/arm64 windows/amd64 windows/386 darwin/arm64; do
+            IFS=/ read -r os arch arm <<< "$target"
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOARM=$arm go build -o /dev/null . || exit 1
+          done
+      - name: Docker image builds
+        run: docker build -t rtsptoweb .
