@@ -52,6 +52,8 @@ COPY web /app/web
 COPY config.json /config/config.json
 # MP4 recordings are written to save/ under the working directory.
 VOLUME /app/save
-EXPOSE 8083 5541
+# webrtc_port has no default (0, off) in RTSPtoWebRTC @ 46e6452 or in config.json,
+# so only HTTP is exposed; publish webrtc_port with -p N:N/udp -p N:N/tcp.
+EXPOSE 8083
 ENTRYPOINT ["/app/rtsptoweb"]
 CMD ["-config", "/config/config.json"]
