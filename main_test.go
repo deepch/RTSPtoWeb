@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +83,22 @@ func TestRunPortInUse(t *testing.T) {
 	os.WriteFile(path, []byte(`{"server": {"http_port": "`+ln.Addr().String()+`"}}`), 0o600)
 	if err := run(context.Background(), []string{"-config", path}, io.Discard); err == nil {
 		t.Fatal("busy port accepted")
+	}
+}
+
+// A busy webrtc_port stops the start, as in RTSPtoWebRTC.
+func TestRunWebRTCPortInUse(t *testing.T) {
+	ln, err := net.ListenTCP("tcp", &net.TCPAddr{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	path := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(path, []byte(`{"server": {"http_port": "`+freeAddr(t)+`", "webrtc_port": `+strconv.Itoa(port)+`}}`), 0o600)
+	err = run(context.Background(), []string{"-config", path}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "webrtc_port") {
+		t.Fatalf("busy webrtc_port: %v", err)
 	}
 }
 

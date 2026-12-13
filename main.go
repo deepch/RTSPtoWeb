@@ -3,8 +3,9 @@
 // main and run follow RTSPtoWebRTC main.go (github.com/deepch/RTSPtoWebRTC
 // 46e6452): flags, signals, run(ctx, args, stderr) and graceful shutdown.
 // The streams registry is built like the relay hub in RTSPtoWebRTC run, and
-// internal/server is its handler as there; the players and the UI are wired
-// in by the next stages. https.go adds the HTTPS listener of master next to
+// internal/server is its handler as there, with the ICE port of webrtc_port
+// opened here as in RTSPtoWebRTC run; the other players and the UI are
+// wired in by the next stages. https.go adds the HTTPS listener of master next to
 // the HTTP one, and the port 80 listener of https_auto_tls; all are shut
 // down together.
 package main
@@ -52,7 +53,22 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		}
 	}
 
-	srv := server.New(reg, server.Options{Config: cfg, ConfigPath: path})
+	// The single WebRTC port (webrtc_port), as in RTSPtoWebRTC run.
+	var webrtcOpts server.WebRTCOptions
+	if port := int(cfg.Server.WebRTCPort); port != 0 {
+		u, t, err := server.ListenICE(port)
+		if err != nil {
+			cancel()
+			reg.Wait()
+			return err
+		}
+		defer u.Close()
+		defer t.Close()
+		webrtcOpts.ICEUDPMux, webrtcOpts.ICETCPMux = u, t
+		slog.Info("WebRTC on one port, UDP and TCP", "port", port)
+	}
+
+	srv := server.New(reg, server.Options{Config: cfg, ConfigPath: path, WebRTC: webrtcOpts})
 	httpSrv := &http.Server{Addr: cfg.Server.HTTPPort, Handler: srv, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: idleTimeout}
 	httpsSrv, acme, err := newHTTPSServer(cfg.Server, srv)
 	if err != nil {
