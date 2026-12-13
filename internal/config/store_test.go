@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -95,5 +96,38 @@ func TestSaveWritesGivenPath(t *testing.T) {
 func TestSaveFailsWithoutDir(t *testing.T) {
 	if err := Save(filepath.Join(t.TempDir(), "no", "config.json"), &Config{}); err == nil {
 		t.Fatal("no error")
+	}
+}
+
+// When the rename fails (a single file mounted by Docker gives EBUSY or
+// EXDEV), Save writes the file in place, keeps its inode and leaves no
+// temporary file.
+func TestSaveInPlaceWhenRenameFails(t *testing.T) {
+	orig := rename
+	t.Cleanup(func() { rename = orig })
+	rename = func(string, string) error { return syscall.EBUSY }
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	os.WriteFile(path, []byte(`{"server": {"http_port": ":1"}, "padding": "`+strings.Repeat("x", 4096)+`"}`), 0o600)
+	before, _ := os.Stat(path)
+	const u = "rtsp://h/p?a=1&b=2"
+	cfg := &Config{Server: Server{HTTPPort: ":9000"}, Streams: map[string]Stream{"s": {Channels: map[string]Channel{"0": {URL: u}}}}}
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, warnings, err := Load(path)
+	if err != nil || len(warnings) != 0 || got.Server.HTTPPort != ":9000" || got.Streams["s"].Channels["0"].URL != u {
+		t.Fatalf("Load = %+v, %v, %v", got, warnings, err)
+	}
+	after, _ := os.Stat(path)
+	if !os.SameFile(before, after) {
+		t.Error("file replaced, want written in place")
+	}
+	if after.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v", after.Mode())
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("leftover files: %v", entries)
 	}
 }

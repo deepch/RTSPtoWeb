@@ -168,6 +168,10 @@ func (c *Config) Normalize() error {
 // Effective returns ch with channel_defaults applied: a default fills an
 // empty string or zero number, a flag is on when the channel or the
 // defaults turn it on, and audio is on when either has "audio": true.
+//
+// This differs from master on purpose: there mergo let a set default
+// replace the channel's own value. Here name, url and max_viewers of the
+// channel win over channel_defaults.
 func (c *Config) Effective(ch Channel) Channel {
 	d := c.ChannelDefaults
 	if d == nil {

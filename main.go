@@ -63,15 +63,23 @@ func loadConfig(args []string, stderr io.Writer) (*config.Config, string, error)
 	fl := flag.NewFlagSet("rtsptoweb", flag.ContinueOnError)
 	fl.SetOutput(stderr)
 	path := fl.String("config", "config.json", "path to the config file; changes made in the UI or API are saved to it")
+	// -debug of master did nothing; it is still accepted so old command
+	// lines start, and only warns.
+	fl.Bool("debug", false, "ignored, kept for old command lines; use log_level in the config")
 	if err := fl.Parse(args); err != nil {
 		return nil, "", err
 	}
+	debugFlag := false
+	fl.Visit(func(f *flag.Flag) { debugFlag = debugFlag || f.Name == "debug" })
 	cfg, warnings, err := config.Load(*path)
 	if err != nil {
 		return nil, "", err
 	}
 	level, _ := config.ParseLogLevel(cfg.Server.LogLevel) // checked by Load
 	slog.SetDefault(slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level})))
+	if debugFlag {
+		slog.Warn("flag -debug is ignored and has no effect, use log_level in the config")
+	}
 	for _, w := range warnings {
 		slog.Warn(w)
 	}

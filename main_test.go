@@ -103,3 +103,28 @@ func waitListening(t *testing.T, addr string) {
 	}
 	t.Fatalf("%s not listening", addr)
 }
+
+// The -debug flag of master is accepted in any form and only warns.
+func TestLoadConfigOldDebugFlag(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(path, []byte(`{}`), 0o600)
+	for _, args := range [][]string{
+		{"-debug", "-config", path},
+		{"-debug=true", "-config", path},
+		{"--debug=false", "--config=" + path},
+		{"-config", path, "-debug"},
+	} {
+		var stderr bytes.Buffer
+		if _, _, err := loadConfig(args, &stderr); err != nil {
+			t.Errorf("%v: %v", args, err)
+			continue
+		}
+		if !strings.Contains(stderr.String(), "-debug is ignored") {
+			t.Errorf("%v: no warning in %q", args, stderr.String())
+		}
+	}
+	var stderr bytes.Buffer
+	if _, _, err := loadConfig([]string{"-config", path}, &stderr); err != nil || strings.Contains(stderr.String(), "-debug") {
+		t.Errorf("warning without -debug: %q, %v", stderr.String(), err)
+	}
+}
