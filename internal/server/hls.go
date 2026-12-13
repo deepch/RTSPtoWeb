@@ -1,0 +1,445 @@
+// hls.go serves a channel as HLS and Low-Latency HLS with fragmented MP4
+// segments from vdk format/hls (refactor plan, stage 4c).
+//
+// The session is taken from RTSPtoHLS and RTSPtoHLSLL
+// internal/server/session.go (github.com/deepch/RTSPtoHLS 820c824,
+// github.com/deepch/RTSPtoHLSLL 8b87ec9; the two files are the same): one
+// session per channel starts with the first request, stops after
+// IdleTimeout without requests (issue #415) or NoPacketTimeout without
+// packets, and restarts with a new init segment when the codecs change.
+// The handler follows their server.go media and statusOf, and vdk
+// example/relay-to-hls. The adaptation: the session reads a channel of
+// internal/streams (its relay.Hub) instead of a relay.Stream and also ends
+// when the channel stops (Channel.Done); one set of sessions uses the
+// plain HLS options (the master route /hls/, fMP4 instead of MPEG-TS,
+// owner decision 2) and one the LL-HLS options (/hlsll/).
+//
+// From master (plan 1.4.1): a playlist request without _HLS_msn waits up
+// to 40s until the playlist holds 5 segments (HLS) or one complete segment
+// (LL-HLS), and is answered 503 otherwise. Blocking LL-HLS reloads with
+// _HLS_msn and _HLS_part are answered by vdk, which waits for exactly the
+// requested segment or part. Every file, the segments and parts included,
+// is behind the token backend (proto HLS).
+package server
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/deepch/vdk/av/relay"
+	"github.com/deepch/vdk/format/hls"
+
+	"github.com/deepch/RTSPtoWeb/internal/streams"
+)
+
+// HLSOptions configure HLS and LL-HLS. Zero values take the defaults.
+type HLSOptions struct {
+	// HLS are the segment settings of .../hls/live/. Default: 2s
+	// segments, 6 in the playlist (RTSPtoHLS).
+	HLS hls.Options
+	// LL are the settings of .../hlsll/live/. Default: 1s segments,
+	// 200ms parts, 6 segments (RTSPtoHLSLL).
+	LL hls.Options
+	// IdleTimeout stops packaging a channel nobody has requested anything
+	// of for this long. Default 30s.
+	IdleTimeout time.Duration
+	// NoPacketTimeout ends a session whose camera sent nothing for this
+	// long; the next request starts again. Default 30s.
+	NoPacketTimeout time.Duration
+	// PlaylistWait is how long the first playlist waits for its segments,
+	// 40s as in master.
+	PlaylistWait time.Duration
+	// PlaylistPoll is how often the playlist is checked meanwhile, 1s as
+	// in master.
+	PlaylistPoll time.Duration
+}
+
+// The segments a playlist must hold before it is answered: 5 for HLS as
+// in master, one complete segment for LL-HLS (plan 1.4.1).
+const (
+	hlsMinSegments   = 5
+	hlsLLMinSegments = 1
+)
+
+// hlsState are the HLS and LL-HLS sessions of the server.
+type hlsState struct {
+	plain, ll *sessions
+	opts      HLSOptions
+}
+
+// hlsRoutes registers the HLS routes of master. The file names after
+// live/ are those vdk format/hls writes into the playlist.
+func (s *Server) hlsRoutes() {
+	o := s.opts.HLS
+	if o.HLS.SegmentDuration <= 0 {
+		o.HLS.SegmentDuration = 2 * time.Second
+	}
+	if o.HLS.Segments <= 0 {
+		o.HLS.Segments = 6
+	}
+	o.HLS.PartDuration = 0
+	if o.LL.SegmentDuration <= 0 {
+		o.LL.SegmentDuration = time.Second
+	}
+	if o.LL.PartDuration <= 0 {
+		o.LL.PartDuration = 200 * time.Millisecond
+	}
+	if o.LL.Segments <= 0 {
+		o.LL.Segments = 6
+	}
+	if o.IdleTimeout <= 0 {
+		o.IdleTimeout = 30 * time.Second
+	}
+	if o.NoPacketTimeout <= 0 {
+		o.NoPacketTimeout = 30 * time.Second
+	}
+	if o.PlaylistWait <= 0 {
+		o.PlaylistWait = 40 * time.Second
+	}
+	if o.PlaylistPoll <= 0 {
+		o.PlaylistPoll = time.Second
+	}
+	s.hls = hlsState{
+		plain: newSessions(context.Background(), o.HLS, o.IdleTimeout, o.NoPacketTimeout),
+		ll:    newSessions(context.Background(), o.LL, o.IdleTimeout, o.NoPacketTimeout),
+		opts:  o,
+	}
+	s.video("GET /stream/{uuid}/channel/{channel}/hls/live/{file...}", ProtoHLS, s.hlsMedia(s.hls.plain, min(hlsMinSegments, o.HLS.Segments)))
+	s.video("GET /stream/{uuid}/channel/{channel}/hlsll/live/{file...}", ProtoHLS, s.hlsMedia(s.hls.ll, hlsLLMinSegments))
+}
+
+// hlsMedia serves index.m3u8, init.mp4 and the segments and parts of a
+// channel (RTSPtoHLS server.go media).
+func (s *Server) hlsMedia(ss *sessions, minSegments int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ch, err := s.reg.Channel(r.PathValue("uuid"), r.PathValue("channel"))
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		file := r.PathValue("file")
+		if file == "index.m3u8" && !r.URL.Query().Has("_HLS_msn") {
+			s.hlsPlaylist(w, r, ss, ch, minSegments)
+			return
+		}
+		m, err := ss.muxer(r.Context(), ch)
+		if err != nil {
+			hlsFail(w, r, err)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = "/" + file
+		m.ServeHTTP(w, r2)
+	}
+}
+
+// hlsPlaylist answers the playlist once it holds minSegments complete
+// segments, asking again every PlaylistPoll for up to PlaylistWait, as
+// master did (apiHTTPHLS.go: 40 tries a second apart, seq >= 5).
+func (s *Server) hlsPlaylist(w http.ResponseWriter, r *http.Request, ss *sessions, ch *streams.Channel, minSegments int) {
+	ctx, cancel := context.WithTimeout(r.Context(), s.hls.opts.PlaylistWait)
+	defer cancel()
+	r2 := r.Clone(ctx)
+	r2.URL.Path = "/index.m3u8"
+	for {
+		m, err := ss.muxer(ctx, ch)
+		if err != nil {
+			if r.Context().Err() == nil && ctx.Err() != nil {
+				err = errPlaylistNotReady
+			}
+			hlsFail(w, r, err)
+			return
+		}
+		rec := &bufferedResponse{header: http.Header{}, code: http.StatusOK}
+		m.ServeHTTP(rec, r2)
+		if rec.code == http.StatusOK && bytes.Count(rec.body.Bytes(), []byte("#EXTINF:")) >= minSegments {
+			rec.copyTo(w)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			if r.Context().Err() != nil {
+				return // the player left
+			}
+			hlsFail(w, r, errPlaylistNotReady)
+			return
+		case <-time.After(s.hls.opts.PlaylistPoll):
+		}
+	}
+}
+
+// errPlaylistNotReady is the answer when the playlist did not fill in
+// PlaylistWait.
+var errPlaylistNotReady = errors.New("playlist not ready")
+
+// hlsFail answers a session error in the envelope with the code of
+// RTSPtoHLS statusOf.
+func hlsFail(w http.ResponseWriter, r *http.Request, err error) {
+	code := hlsStatusOf(err)
+	slog.Debug("http: hls", "path", r.URL.Path, "code", code, "err", err)
+	writeJSON(w, code, message{Status: 0, Payload: err.Error()})
+}
+
+func hlsStatusOf(err error) int {
+	switch {
+	case errors.Is(err, hls.ErrNoVideo):
+		return http.StatusUnsupportedMediaType
+	case errors.Is(err, relay.ErrNotReady), errors.Is(err, ErrNoPackets):
+		return http.StatusBadGateway
+	case errors.Is(err, streams.ErrStopped), errors.Is(err, errPlaylistNotReady),
+		errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusInternalServerError
+}
+
+// bufferedResponse holds an answer of the muxer until it is known to be
+// the one to send.
+type bufferedResponse struct {
+	header http.Header
+	code   int
+	body   bytes.Buffer
+}
+
+func (b *bufferedResponse) Header() http.Header         { return b.header }
+func (b *bufferedResponse) Write(p []byte) (int, error) { return b.body.Write(p) }
+func (b *bufferedResponse) WriteHeader(code int)        { b.code = code }
+
+func (b *bufferedResponse) copyTo(w http.ResponseWriter) {
+	for k, v := range b.header {
+		w.Header()[k] = v
+	}
+	w.WriteHeader(b.code)
+	w.Write(b.body.Bytes())
+}
+
+// What follows is RTSPtoHLS internal/server/session.go with the channel
+// in place of the relay.Stream.
+
+// session packages one channel as HLS while players fetch it. It
+// subscribes to the channel when the first request comes and stops when
+// nobody has asked for anything for idleTimeout.
+type session struct {
+	name   string
+	ch     *streams.Channel
+	opts   hls.Options
+	idle   time.Duration
+	silent time.Duration // no packets for this long ends the session
+
+	mu         sync.Mutex
+	muxer      *hls.Muxer
+	err        error // why the last start failed
+	failedAt   time.Time
+	ready      chan struct{} // closed when muxer or err is set
+	lastAccess time.Time
+	running    bool
+}
+
+// sessions holds the sessions by channel. A channel that is edited is a
+// new *streams.Channel, so it gets a new session.
+type sessions struct {
+	ctx    context.Context
+	opts   hls.Options
+	idle   time.Duration
+	silent time.Duration
+
+	mu   sync.Mutex
+	byCh map[*streams.Channel]*session
+	wg   sync.WaitGroup
+}
+
+func newSessions(ctx context.Context, opts hls.Options, idle, silent time.Duration) *sessions {
+	return &sessions{ctx: ctx, opts: opts, idle: idle, silent: silent, byCh: map[*streams.Channel]*session{}}
+}
+
+// muxer returns the running muxer of the channel, starting the session if
+// needed and waiting until the first codecs are known.
+func (ss *sessions) muxer(ctx context.Context, ch *streams.Channel) (*hls.Muxer, error) {
+	ss.mu.Lock()
+	s, ok := ss.byCh[ch]
+	if !ok {
+		s = &session{name: ch.Stream() + "/" + ch.ID(), ch: ch, opts: ss.opts, idle: ss.idle, silent: ss.silent}
+		ss.byCh[ch] = s
+	}
+	s.mu.Lock()
+	s.lastAccess = time.Now()
+	// A camera that just failed is not dialed again for every request of
+	// the player; the error is repeated for a few seconds.
+	if !s.running && s.err != nil && time.Since(s.failedAt) < failCache {
+		err := s.err
+		s.mu.Unlock()
+		ss.mu.Unlock()
+		return nil, err
+	}
+	if !s.running {
+		s.running = true
+		s.ready = make(chan struct{})
+		s.muxer, s.err = nil, nil
+		ss.wg.Add(1)
+		go func() {
+			defer ss.wg.Done()
+			s.run(ss.ctx)
+			ss.mu.Lock()
+			s.mu.Lock()
+			stopped := ch.Done()
+			select {
+			case <-stopped:
+				// the channel is gone: forget it, failed or not
+				if ss.byCh[ch] == s {
+					delete(ss.byCh, ch)
+				}
+			default:
+				if !s.running && ss.byCh[ch] == s && s.err == nil {
+					delete(ss.byCh, ch)
+				}
+			}
+			s.mu.Unlock()
+			ss.mu.Unlock()
+		}()
+	}
+	ready := s.ready
+	s.mu.Unlock()
+	ss.mu.Unlock()
+
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.muxer, s.err
+}
+
+// count returns the number of running sessions.
+func (ss *sessions) count() int {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	n := 0
+	for _, s := range ss.byCh {
+		s.mu.Lock()
+		if s.running {
+			n++
+		}
+		s.mu.Unlock()
+	}
+	return n
+}
+
+func (ss *sessions) wait() { ss.wg.Wait() }
+
+// run feeds the channel into a muxer until the session is idle, the
+// channel fails or stops, or ctx ends. A codec change restarts the muxer.
+func (s *session) run(ctx context.Context) {
+	defer func() {
+		s.mu.Lock()
+		s.running = false
+		if s.muxer != nil {
+			s.muxer.Close()
+		}
+		select {
+		case <-s.ready:
+		default:
+			if s.err == nil {
+				s.err = context.Canceled
+			}
+			close(s.ready)
+		}
+		s.mu.Unlock()
+	}()
+	for {
+		err := s.feed(ctx)
+		if errors.Is(err, ErrCodecsChanged) {
+			slog.Info("hls: codecs changed, new session", "channel", s.name)
+			s.mu.Lock()
+			s.muxer.Close()
+			s.muxer = nil
+			s.ready = make(chan struct{})
+			s.mu.Unlock()
+			continue
+		}
+		slog.Info("hls: session ended", "channel", s.name, "err", err)
+		return
+	}
+}
+
+func (s *session) idleFor() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.Since(s.lastAccess)
+}
+
+func (s *session) feed(ctx context.Context) error {
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	codecs, err := s.ch.Codecs(cctx)
+	cancel()
+	if err != nil {
+		s.fail(err)
+		return err
+	}
+	m, err := hls.NewMuxer(codecs, s.opts)
+	if err != nil {
+		s.fail(err)
+		return err
+	}
+	v, err := s.ch.Subscribe()
+	if err != nil {
+		m.Close()
+		s.fail(err)
+		return err
+	}
+	defer v.Close()
+	_, gen := v.Codecs()
+	s.mu.Lock()
+	s.muxer = m
+	close(s.ready)
+	s.mu.Unlock()
+
+	check := time.NewTicker(time.Second)
+	defer check.Stop()
+	silence := time.NewTimer(s.silent)
+	defer silence.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.ch.Done():
+			return streams.ErrStopped
+		case <-check.C:
+			if s.idleFor() > s.idle {
+				return errors.New("no requests")
+			}
+		case <-silence.C:
+			return ErrNoPackets
+		case pkt := <-v.Packets():
+			silence.Reset(s.silent)
+			if now, g := v.Codecs(); g != gen && now != nil {
+				if !sameCodecs(codecs, now) {
+					return ErrCodecsChanged
+				}
+				gen = g
+			}
+			if err := m.WritePacket(pkt); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// failCache is how long a failed start is answered from memory.
+const failCache = 5 * time.Second
+
+func (s *session) fail(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.err, s.failedAt = err, time.Now()
+	close(s.ready)
+}
+
+// ErrNoPackets means the stream sent nothing for too long.
+var ErrNoPackets = errors.New("no packets from the camera")
