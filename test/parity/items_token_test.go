@@ -140,13 +140,14 @@ func item06Token(t *testing.T) {
 	type result struct {
 		allowed bool
 		code    int
+		ct      string
 		body    []byte
 		close   int
 	}
 	httpGet := func(u string, okBody func([]byte) bool) func(token string) result {
 		return func(token string) result {
 			r := doReq(t, "GET", withToken(u, token), nil)
-			return result{allowed: r.Code == 200 && okBody(r.Body), code: r.Code, body: r.Body}
+			return result{allowed: r.Code == 200 && okBody(r.Body), code: r.Code, ct: r.Header.Get("Content-Type"), body: r.Body}
 		}
 	}
 	nonEmpty := func(b []byte) bool { return len(b) > 0 }
@@ -173,7 +174,7 @@ func item06Token(t *testing.T) {
 		},
 		"webrtc": func(token string) result {
 			r := startWebRTC(t, s.Base, "/stream/live/channel/0/webrtc?token="+url.QueryEscape(token))
-			return result{allowed: r.Code == 200 && r.AnswerSDP != "", code: r.Code, body: r.Body}
+			return result{allowed: r.Code == 200 && r.AnswerSDP != "", code: r.Code, ct: r.ContentType, body: r.Body}
 		},
 	}
 
@@ -211,11 +212,7 @@ func item06Token(t *testing.T) {
 				if isMaster() && len(b.body) != 0 {
 					t.Errorf("master denial body %q, want empty", b.body)
 				}
-				if !isMaster() {
-					if st, _, ok := (Resp{Body: b.body}).Envelope(); !ok || st != 0 {
-						t.Errorf("denial body not an envelope with status 0: %s", b.body)
-					}
-				}
+				checkErrorEnvelope(t, "token denial", b.code, b.ct, b.body)
 			}
 			for _, tok := range []string{good, bad} {
 				req, seen := be.find(tok)

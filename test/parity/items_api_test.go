@@ -159,6 +159,9 @@ func item03API(t *testing.T) {
 					t.Errorf("Content-Type %q, want %s", ct, wantCT)
 				}
 			}
+			if row.status == 0 && r.Code >= 400 {
+				checkErrorEnvelope(t, row.method+" "+row.path, r.Code, r.Header.Get("Content-Type"), r.Body)
+			}
 			if row.check != nil {
 				row.check(t, r)
 			}
@@ -190,11 +193,13 @@ func item03API(t *testing.T) {
 			if !want.has(r.Code) {
 				t.Errorf("GET %s: %d, want %v: %s", p, r.Code, want, r.Body)
 			}
+			checkErrorEnvelope(t, "GET "+p, r.Code, r.Header.Get("Content-Type"), r.Body)
 		}
 		r := s.Do("POST", "/stream/zz/channel/0/webrtc", nil)
 		if !want.has(r.Code) {
 			t.Errorf("POST webrtc missing stream: %d, want %v", r.Code, want)
 		}
+		checkErrorEnvelope(t, "POST webrtc missing stream", r.Code, r.Header.Get("Content-Type"), r.Body)
 		sm := expectCodes("save_missing_stream")
 		r = s.Do("GET", "/stream/zz/channel/0/save/mp4/fragment/5s", nil)
 		if !sm.has(r.Code) {
@@ -203,6 +208,7 @@ func item03API(t *testing.T) {
 		if isMaster() && len(r.Body) != 0 {
 			t.Errorf("master save on missing stream answers %q, want empty", r.Body)
 		}
+		checkErrorEnvelope(t, "save missing stream", r.Code, r.Header.Get("Content-Type"), r.Body)
 	})
 }
 
@@ -335,14 +341,17 @@ func issue423Codec(t *testing.T) {
 	if st, _, ok := r.Envelope(); !ok || st != 0 {
 		t.Errorf("codec body: %s", r.Body)
 	}
+	checkErrorEnvelope(t, "codec", r.Code, r.Header.Get("Content-Type"), r.Body)
 	v := url.Values{"data": {"eA=="}}
 	r = s.Do("POST", "/stream/dead/channel/0/webrtc", nil)
 	_ = v
 	if !want.has(r.Code) {
 		t.Errorf("webrtc: %d, want %v: %s", r.Code, want, r.Body)
 	}
+	checkErrorEnvelope(t, "webrtc", r.Code, r.Header.Get("Content-Type"), r.Body)
 	r = s.Do("GET", "/stream/dead/channel/0/hlsll/live/init.mp4", nil)
 	if !want.has(r.Code) {
 		t.Errorf("hlsll init: %d, want %v: %s", r.Code, want, r.Body)
 	}
+	checkErrorEnvelope(t, "hlsll init", r.Code, r.Header.Get("Content-Type"), r.Body)
 }

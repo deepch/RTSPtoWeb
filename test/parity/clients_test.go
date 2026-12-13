@@ -179,6 +179,7 @@ func hasBox(b []byte, typ string) bool {
 
 type WebRTCResult struct {
 	Code        int
+	ContentType string
 	Body        []byte
 	AnswerSDP   string
 	PostAt      time.Time
@@ -275,6 +276,7 @@ func startWebRTC(t testing.TB, base, path string, hdr ...string) *WebRTCResult {
 	r.Body, _ = io.ReadAll(res.Body)
 	res.Body.Close()
 	r.Code = res.StatusCode
+	r.ContentType = res.Header.Get("Content-Type")
 	if r.Code != 200 || len(r.Body) == 0 {
 		return r
 	}

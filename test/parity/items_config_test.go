@@ -69,14 +69,37 @@ func item01Config(t *testing.T) {
 		if !strings.Contains(string(out), "-config") {
 			t.Errorf("-h does not list -config:\n%s", out)
 		}
-		help := string(out)
-		i := strings.Index(help, "-debug")
-		listed := i >= 0
-		if debugFlagWorks && !listed {
-			t.Errorf("-debug not listed in -h:\n%s", help)
+		if !strings.Contains(string(out), "-debug") {
+			t.Errorf("-h does not list -debug (kept for old command lines):\n%s", out)
 		}
-		if !debugFlagWorks && listed && !strings.Contains(strings.ToLower(help[i:min(len(help), i+200)]), "ignored") {
-			t.Errorf("-debug listed as a working flag; plan 1.4.1 removes it (Table 6):\n%s", help)
+	})
+	t.Run("extra_positional_args", func(t *testing.T) {
+		t.Parallel()
+		cfg := newConfig(t)
+		s := startServerOpts(t, cfg, serverOpts{extraArgs: []string{"-debug", "false"}, noWait: true})
+		code, exited := s.WaitExit(5 * time.Second)
+		if positionalArgsRejected {
+			if !exited || code == 0 {
+				t.Errorf("extra positional argument: exited=%v code=%d, want a non-zero exit (Table 6)", exited, code)
+			}
+			return
+		}
+		if exited {
+			t.Errorf("master exited (code %d) on an extra positional argument; it ignores it\n%s", code, s.Logs())
+		}
+	})
+	t.Run("debug_flag_accepted", func(t *testing.T) {
+		t.Parallel()
+		s := startServerOpts(t, newConfig(t), serverOpts{extraArgs: []string{"-debug"}})
+		if r := doReqNoFatal(s.Base + "/"); r.Code == 0 {
+			t.Errorf("server with -debug does not answer HTTP")
+		}
+		s.Stop()
+		if code, exited := s.WaitExit(time.Second); !exited || code != 0 {
+			t.Errorf("exit after SIGTERM with -debug: exited=%v code=%d, want 0", exited, code)
+		}
+		if got := logHasWarningFor(s.Logs(), "-debug"); got != debugFlagWarns {
+			t.Errorf("warning about -debug in logs = %v, want %v (Table 6)\n%s", got, debugFlagWarns, tail(s.Logs(), 2000))
 		}
 	})
 	t.Run("legacy_keys_warning", func(t *testing.T) {

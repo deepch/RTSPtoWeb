@@ -11,6 +11,7 @@ package parity
 import (
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -75,7 +76,7 @@ var codeTable = map[string]codeCase{
 	"missing_stream": {"stream or channel does not exist (info, edit, delete, reload, codec, channel ops)",
 		codes{500}, codes{404}, "1.4 codes"},
 	"already_exists": {"add of an existing stream or channel",
-		codes{500}, codes{400, 409}, "1.4 codes (client error; exact code to be fixed in doc/api.md)"},
+		codes{500}, codes{409}, "1.4.1 codes (Architect): 409 Conflict, envelope status 0"},
 	"bad_json": {"malformed JSON body",
 		codes{400}, codes{400}, "parity"},
 	"codec_not_ready": {"GET .../codec while the source has no codecs (#423)",
@@ -100,8 +101,32 @@ func expectCodes(key string) codes {
 
 // badJSONContentType: on a malformed body gin's BindJSON already wrote
 // text/plain before the JSON envelope, so master sends the envelope as
-// text/plain. Refactor sends application/json (1.4: "тело в прежнем конверте").
+// text/plain. Refactor sends application/json (1.4.1, Architect).
 var badJSONContentType = pick("text/plain", "application/json")
+
+// refactorErrorsAreJSON: in refactor every API error (400, 401/403, 404, 409,
+// 503, including video paths and token denials) is the {"status":0,
+// "payload":"..."} envelope with Content-Type application/json (1.4.1,
+// Architect). Master sends empty bodies on several of them (token denial,
+// save on a missing stream, HLS without segments), so this is checked in
+// refactor mode only; master rows keep their own checks.
+var refactorErrorsAreJSON = !isMaster()
+
+// checkErrorEnvelope applies refactorErrorsAreJSON to one error response.
+func checkErrorEnvelope(t *testing.T, what string, code int, ct string, body []byte) {
+	t.Helper()
+	if !refactorErrorsAreJSON {
+		return
+	}
+	if !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("%s: error Content-Type %q, want application/json (1.4.1)", what, ct)
+	}
+	if st, p, ok := (Resp{Body: body}).Envelope(); !ok || st != 0 {
+		t.Errorf("%s: error %d body is not {status:0,payload}: %s", what, code, body)
+	} else if s, _ := p.(string); s == "" {
+		t.Errorf("%s: error payload is not a message: %s", what, body)
+	}
+}
 
 // ---------------------------------------------------------------------------
 // Table 2. Token backend (plan 1.4.1 first bullet).
@@ -173,10 +198,15 @@ var deadKeysSaved = pick(true, false)
 // server.defaults); master stays silent.
 var legacyKeyWarning = pick(false, true)
 
-// debugFlagWorks: master lists -debug in -h as a working switch. Refactor
-// (1.4.1 "-debug убирается") either drops it or keeps it only so old command
-// lines start, described as ignored.
-var debugFlagWorks = pick(true, false)
+// positionalArgsRejected: master's flag parsing silently stops at the first
+// positional argument ("-debug false" drops later flags) and starts anyway;
+// refactor exits with an error (1.4.1, Architect).
+var positionalArgsRejected = pick(false, true)
+
+// debugFlagWarns: -debug is accepted in both modes (the process starts and
+// exits normally). Master takes it silently; refactor ignores it and logs a
+// warning (plan 1.4.1, Manager decision, PR 622).
+var debugFlagWarns = pick(false, true)
 
 // ---------------------------------------------------------------------------
 // Table 7. HLS (owner decision 2, plan 1.4.1, #415).

@@ -62,16 +62,22 @@ while writing the tests against master ce4559e:
   "не блокирует" case; Table 7 holds both.
 - On a malformed JSON body master sends the `{status, payload}` envelope with
   `Content-Type: text/plain` (gin's BindJSON writes the header first).
-- Refactor keeps `-debug` as an ignored flag; Table 6 accepts that when the
-  help text says it is ignored.
+- Decisions recorded in the tables (Manager / Architect, plan 1.4.1):
+  `-debug` is accepted in both modes; refactor logs a warning that it is
+  ignored. Extra positional arguments make refactor exit with an error
+  (master silently ignores them). "Already exists" is 409 in refactor.
+  Every API error in refactor (400, 401/403, 404, 409, 503, video paths and
+  token denials included) is the `{"status":0,"payload":"..."}` envelope with
+  `Content-Type: application/json`. Refactor must block HLS-LL reloads both
+  for the next part and for the next segment.
 
 ## What is automated
 
 | Item | Test | Checks |
 |---|---|---|
-| 1 | `item01_config` | exit 1 on missing/broken config and busy port; `-config` path; `-h`; old-key warnings (refactor) |
+| 1 | `item01_config` | exit 1 on missing/broken config and busy port; `-config` path; `-h`; `-debug` accepted (warning in refactor); extra positional args (error in refactor); old-key warnings (refactor) |
 | 2 | `item02_config_fields` | every master field loads; save via API keeps an equivalent file; dead keys (Table 6) |
-| 3 | `item03_api` | every management row: method, path, body, code, envelope; video paths on a missing stream |
+| 3 | `item03_api` | every management row: method, path, body, code, envelope, Content-Type of errors; video paths on a missing stream |
 | 4 | `item04_cors` | OPTIONS → 204 with CORS headers, also with Basic Auth on |
 | 5 | `item05_basic_auth` | API closed, `http_auth` closes UI, `/static` open, video public |
 | 6 | `item06_token` | backend request format, `status:"1"`, proto per path, all video paths, denial code |

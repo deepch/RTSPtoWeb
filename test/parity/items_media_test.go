@@ -264,6 +264,7 @@ func item08WebRTC(t *testing.T) {
 		if st, _, ok := req.Envelope(); !ok || st != 0 {
 			t.Errorf("bad offer body: %s", req.Body)
 		}
+		checkErrorEnvelope(t, "bad offer", req.Code, req.Header.Get("Content-Type"), req.Body)
 	})
 }
 
@@ -348,6 +349,7 @@ func item09HLS(t *testing.T) {
 		if !want.has(r.Code) {
 			t.Errorf("HLS without segments: %d, want %v (Table 1): %s", r.Code, want, r.Body)
 		}
+		checkErrorEnvelope(t, "HLS without segments", r.Code, r.Header.Get("Content-Type"), r.Body)
 		if r.Dur > 45*time.Second {
 			t.Errorf("answered after %v, want ≤ 40 s", r.Dur)
 		}
