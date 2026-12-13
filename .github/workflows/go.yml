@@ -21,8 +21,6 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Format
-        # TODO(stage 1): remove continue-on-error; the old code it flags is replaced in stage 1.
-        continue-on-error: true
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
       - name: Vet
         run: go vet ./...
