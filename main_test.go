@@ -142,3 +142,25 @@ func TestLoadConfigExtraArgs(t *testing.T) {
 		}
 	}
 }
+
+// Channels from the config start with run and stop with it: a camera that
+// refuses the connection does not hold up shutdown.
+func TestRunWithStreams(t *testing.T) {
+	addr := freeAddr(t)
+	cam := freeAddr(t) // nothing listens there
+	path := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(path, []byte(`{"server": {"http_port": "`+addr+`"}, "streams": {"cam": {"channels": {"0": {"url": "rtsp://`+cam+`/a"}, "1": {"url": "rtmp://`+cam+`/live", "on_demand": true}}}}}`), 0o600)
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() { errc <- run(ctx, []string{"-config", path}, io.Discard) }()
+	waitListening(t, addr)
+	cancel()
+	select {
+	case err := <-errc:
+		if err != nil {
+			t.Fatalf("run = %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not stop")
+	}
+}
