@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -105,7 +107,7 @@ func TestSaveFailsWithoutDir(t *testing.T) {
 func TestSaveInPlaceWhenRenameFails(t *testing.T) {
 	orig := rename
 	t.Cleanup(func() { rename = orig })
-	rename = func(string, string) error { return syscall.EBUSY }
+	rename = func(string, string) error { return &os.LinkError{Op: "rename", Err: syscall.EBUSY} }
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
@@ -129,5 +131,45 @@ func TestSaveInPlaceWhenRenameFails(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("leftover files: %v", entries)
+	}
+}
+
+// Any other rename error is returned and the config is left as it was.
+func TestSaveKeepsFileOnOtherErrors(t *testing.T) {
+	orig := rename
+	t.Cleanup(func() { rename = orig })
+	rename = func(string, string) error { return &os.LinkError{Op: "rename", Err: syscall.ENOSPC} }
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	old := []byte(`{"server": {"http_port": ":1"}}`)
+	os.WriteFile(path, old, 0o600)
+	if err := Save(path, &Config{Server: Server{HTTPPort: ":9000"}}); !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("Save = %v, want ENOSPC", err)
+	}
+	if data, _ := os.ReadFile(path); !bytes.Equal(data, old) {
+		t.Errorf("config changed: %s", data)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("leftover files: %v", entries)
+	}
+}
+
+// A directory without write permission (EACCES on the temporary file)
+// still lets Save update the writable config file in place.
+func TestSaveInPlaceWhenDirReadOnly(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX permissions and a non-root user")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	os.WriteFile(path, []byte(`{}`), 0o600)
+	os.Chmod(dir, 0o500)
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	if err := Save(path, &Config{Server: Server{HTTPPort: ":9000"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := Load(path); err != nil || got.Server.HTTPPort != ":9000" {
+		t.Fatalf("Load = %+v, %v", got, err)
 	}
 }

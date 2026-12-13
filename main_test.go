@@ -128,3 +128,17 @@ func TestLoadConfigOldDebugFlag(t *testing.T) {
 		t.Errorf("warning without -debug: %q, %v", stderr.String(), err)
 	}
 }
+
+// "-debug false" leaves "false" and everything after it unparsed; that is
+// an error, not a silently ignored -config.
+func TestLoadConfigExtraArgs(t *testing.T) {
+	t.Chdir(t.TempDir())
+	os.WriteFile("config.json", []byte(`{}`), 0o600)
+	path := filepath.Join(t.TempDir(), "other.json")
+	os.WriteFile(path, []byte(`{}`), 0o600)
+	for _, args := range [][]string{{"-debug", "false", "-config", path}, {"-config", path, "extra"}} {
+		if _, _, err := loadConfig(args, io.Discard); err == nil || !strings.Contains(err.Error(), "unexpected arguments") {
+			t.Errorf("%v: err = %v", args, err)
+		}
+	}
+}

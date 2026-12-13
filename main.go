@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
@@ -68,6 +69,10 @@ func loadConfig(args []string, stderr io.Writer) (*config.Config, string, error)
 	fl.Bool("debug", false, "ignored, kept for old command lines; use log_level in the config")
 	if err := fl.Parse(args); err != nil {
 		return nil, "", err
+	}
+	if fl.NArg() > 0 {
+		// "-debug false" would stop parsing at "false" and skip the rest.
+		return nil, "", fmt.Errorf("unexpected arguments %q; use -debug=false for a boolean flag", fl.Args())
 	}
 	debugFlag := false
 	fl.Visit(func(f *flag.Flag) { debugFlag = debugFlag || f.Name == "debug" })

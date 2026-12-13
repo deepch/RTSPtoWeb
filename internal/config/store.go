@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // rename is os.Rename; tests replace it to reach the fallback.
@@ -16,11 +17,12 @@ var rename = os.Rename
 // not written.
 //
 // Save writes a temporary file next to path and renames it over path, so a
-// crash never leaves a half-written config. When that is not possible,
-// because the temporary file cannot be created or the rename fails (Docker
-// mounts a single file, -v config.json:/config/config.json, and a rename
-// over a mount point returns EBUSY or EXDEV), it writes path in place as
-// master did and removes the temporary file.
+// crash never leaves a half-written config. Only when that cannot work does
+// it write path in place, as master did, and remove the temporary file:
+// the rename fails with EBUSY or EXDEV (Docker mounts a single file,
+// -v config.json:/config/config.json), or the directory does not allow a
+// new file (EACCES, EROFS). Any other error, such as ENOSPC or a failed
+// write of the temporary file, is returned and path is left untouched.
 func Save(path string, cfg *Config) error {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -37,53 +39,45 @@ func Save(path string, cfg *Config) error {
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	tmp, err := writeTemp(path, buf.Bytes(), mode)
-	if err == nil {
-		err = rename(tmp, path)
-		os.Remove(tmp) // no-op after a successful rename
-		if err == nil {
-			return nil
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp*")
+	if err != nil {
+		if errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EROFS) {
+			return inPlace(err, path, buf.Bytes(), mode)
 		}
+		return err
 	}
-	if inPlace := writeInPlace(path, buf.Bytes(), mode); inPlace != nil {
-		return errors.Join(err, inPlace)
+	defer os.Remove(tmp.Name()) // no-op after a successful rename
+	if err := writeFile(tmp, buf.Bytes(), mode); err != nil {
+		return err
+	}
+	if err := rename(tmp.Name(), path); err != nil {
+		if errors.Is(err, syscall.EBUSY) || errors.Is(err, syscall.EXDEV) {
+			return inPlace(err, path, buf.Bytes(), mode)
+		}
+		return err
 	}
 	return nil
 }
 
-// writeTemp writes data to a new temporary file in the directory of path
-// and returns its name.
-func writeTemp(path string, data []byte, mode os.FileMode) (string, error) {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp*")
-	if err != nil {
-		return "", err
-	}
-	name := tmp.Name()
-	_, err = tmp.Write(data)
-	if err == nil {
-		err = tmp.Chmod(mode)
-	}
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(name)
-		return "", err
-	}
-	return name, nil
-}
-
-// writeInPlace overwrites path itself, keeping its inode (and a Docker
-// bind mount on it).
-func writeInPlace(path string, data []byte, mode os.FileMode) error {
+// inPlace overwrites path itself, keeping its inode (and a Docker bind
+// mount on it). cause is the error that made the atomic way fail.
+func inPlace(cause error, path string, data []byte, mode os.FileMode) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
 	if err != nil {
-		return err
+		return errors.Join(cause, err)
 	}
-	_, err = f.Write(data)
+	if err := writeFile(f, data, mode); err != nil {
+		return errors.Join(cause, err)
+	}
+	return nil
+}
+
+// writeFile writes data, sets mode, syncs and closes f.
+func writeFile(f *os.File, data []byte, mode os.FileMode) error {
+	_, err := f.Write(data)
+	if err == nil {
+		err = f.Chmod(mode)
+	}
 	if err == nil {
 		err = f.Sync()
 	}
