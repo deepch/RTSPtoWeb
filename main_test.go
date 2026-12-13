@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -162,5 +164,65 @@ func TestRunWithStreams(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("run did not stop")
+	}
+}
+
+// TestRunAPISavesToConfig: a stream added through the API with a URL that
+// has ? and & is saved to the -config file and is there, unchanged, after
+// a restart (issues #398, #473, #367).
+func TestRunAPISavesToConfig(t *testing.T) {
+	const camURL = "rtsp://admin:pw@127.0.0.1:1/cam/realmonitor?channel=1&subtype=0"
+	const masked = "rtsp://admin:***@127.0.0.1:1/cam/realmonitor?channel=1&subtype=0"
+	path := filepath.Join(t.TempDir(), "my.json")
+	start := func() (string, func()) {
+		addr := freeAddr(t)
+		cfg, _ := os.ReadFile(path)
+		if len(cfg) == 0 {
+			cfg = []byte(`{"server": {}, "streams": {}}`)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(cfg, &m); err != nil {
+			t.Fatal(err)
+		}
+		m["server"].(map[string]any)["http_port"] = addr
+		cfg, _ = json.Marshal(m)
+		os.WriteFile(path, cfg, 0o600)
+		ctx, cancel := context.WithCancel(context.Background())
+		errc := make(chan error, 1)
+		go func() { errc <- run(ctx, []string{"-config", path}, io.Discard) }()
+		waitListening(t, addr)
+		return "http://" + addr, func() {
+			cancel()
+			if err := <-errc; err != nil {
+				t.Errorf("run = %v", err)
+			}
+		}
+	}
+
+	base, stop := start()
+	body := `{"name":"cam","channels":{"0":{"url":"` + camURL + `","on_demand":true}}}`
+	resp, err := http.Post(base+"/stream/cam/add", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("add: %d", resp.StatusCode)
+	}
+	stop()
+	if saved, _ := os.ReadFile(path); !bytes.Contains(saved, []byte(camURL)) {
+		t.Fatalf("config not saved with the URL as typed:\n%s", saved)
+	}
+
+	base, stop = start()
+	defer stop()
+	resp, err = http.Get(base + "/stream/cam/channel/0/info")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !bytes.Contains(data, []byte(`"url": "`+masked+`"`)) {
+		t.Errorf("after restart: %s", data)
 	}
 }

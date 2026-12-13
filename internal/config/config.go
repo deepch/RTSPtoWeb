@@ -15,7 +15,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -148,19 +150,38 @@ func (c *Config) Normalize() error {
 	if _, err := ParseLogLevel(c.Server.LogLevel); err != nil {
 		errs = append(errs, err)
 	}
-	for id, s := range c.Streams {
-		if strings.TrimSpace(id) == "" {
-			errs = append(errs, errors.New("config: stream with empty id"))
+	for _, id := range slices.Sorted(maps.Keys(c.Streams)) {
+		if err := c.CheckStream(id, c.Streams[id]); err != nil {
+			errs = append(errs, err)
 		}
-		for n, ch := range s.Channels {
-			ch = c.Effective(ch)
-			if strings.TrimSpace(ch.URL) == "" {
-				errs = append(errs, fmt.Errorf("config: stream %q channel %q has no url", id, n))
-			}
-			if ch.MaxViewers < 0 {
-				errs = append(errs, fmt.Errorf("config: stream %q channel %q: max_viewers must not be negative", id, n))
-			}
+	}
+	return errors.Join(errs...)
+}
+
+// CheckStream checks one stream and its channels, as Normalize does for the
+// file. The API calls it before it adds or replaces a stream.
+func (c *Config) CheckStream(id string, s Stream) error {
+	var errs []error
+	if strings.TrimSpace(id) == "" {
+		errs = append(errs, errors.New("config: stream with empty id"))
+	}
+	for _, n := range slices.Sorted(maps.Keys(s.Channels)) {
+		if err := c.CheckChannel(id, n, s.Channels[n]); err != nil {
+			errs = append(errs, err)
 		}
+	}
+	return errors.Join(errs...)
+}
+
+// CheckChannel checks one channel with channel_defaults applied.
+func (c *Config) CheckChannel(streamID, id string, ch Channel) error {
+	ch = c.Effective(ch)
+	var errs []error
+	if strings.TrimSpace(ch.URL) == "" {
+		errs = append(errs, fmt.Errorf("config: stream %q channel %q has no url", streamID, id))
+	}
+	if ch.MaxViewers < 0 {
+		errs = append(errs, fmt.Errorf("config: stream %q channel %q: max_viewers must not be negative", streamID, id))
 	}
 	return errors.Join(errs...)
 }

@@ -1,0 +1,20 @@
+{
+  "server": {
+    "http_demo": false,
+    "http_port": ":18083",
+    "log_level": "info"
+  },
+  "streams": {
+    "cam1": {
+      "name": "Camera 1",
+      "channels": {
+        "0": {
+          "name": "ch0",
+          "url": "rtsp://user:secret@127.0.0.1:1/live?channel=1&subtype=0",
+          "on_demand": true,
+          "audio": true
+        }
+      }
+    }
+  }
+}
