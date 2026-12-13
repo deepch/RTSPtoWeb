@@ -1,0 +1,105 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestLoadConfigFromFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cams.json")
+	os.WriteFile(path, []byte(`{"server": {"http_port": "9000", "rtsp_port": ":5541"}, "streams": {"cam": {"channels": {"0": {"url": "rtsp://x"}}}}}`), 0o600)
+	var stderr bytes.Buffer
+	cfg, got, err := loadConfig([]string{"-config", path}, &stderr)
+	if err != nil || got != path || cfg.Server.HTTPPort != ":9000" || cfg.Streams["cam"].Channels["0"].URL != "rtsp://x" {
+		t.Fatalf("loadConfig = %+v, %q, %v", cfg, got, err)
+	}
+	if !strings.Contains(stderr.String(), "rtsp_port") {
+		t.Errorf("no warning about rtsp_port: %q", stderr.String())
+	}
+}
+
+func TestLoadConfigDefaultPath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if _, _, err := loadConfig(nil, io.Discard); err == nil {
+		t.Fatal("missing config.json accepted")
+	}
+	os.WriteFile("config.json", []byte(`{}`), 0o600)
+	if _, path, err := loadConfig(nil, io.Discard); err != nil || path != "config.json" {
+		t.Fatalf("loadConfig = %q, %v", path, err)
+	}
+}
+
+func TestLoadConfigErrors(t *testing.T) {
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "bad.json")
+	os.WriteFile(bad, []byte(`{"streams": `), 0o600)
+	for _, args := range [][]string{
+		{"-config", filepath.Join(dir, "nope.json")},
+		{"-config", bad},
+		{"-no_such_flag"},
+	} {
+		if _, _, err := loadConfig(args, io.Discard); err == nil {
+			t.Errorf("%v: no error", args)
+		}
+	}
+}
+
+func TestRunShutdown(t *testing.T) {
+	addr := freeAddr(t)
+	path := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(path, []byte(`{"server": {"http_port": "`+addr+`"}}`), 0o600)
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() { errc <- run(ctx, []string{"-config", path}, io.Discard) }()
+	waitListening(t, addr)
+	cancel()
+	select {
+	case err := <-errc:
+		if err != nil {
+			t.Fatalf("run = %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not stop")
+	}
+}
+
+func TestRunPortInUse(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	path := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(path, []byte(`{"server": {"http_port": "`+ln.Addr().String()+`"}}`), 0o600)
+	if err := run(context.Background(), []string{"-config", path}, io.Discard); err == nil {
+		t.Fatal("busy port accepted")
+	}
+}
+
+func freeAddr(t *testing.T) string {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().String()
+}
+
+func waitListening(t *testing.T, addr string) {
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if c, err := net.Dial("tcp", addr); err == nil {
+			c.Close()
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("%s not listening", addr)
+}

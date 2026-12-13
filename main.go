@@ -1,0 +1,79 @@
+// RTSPtoWeb restreams cameras to the browser over WebRTC, MSE and HLS.
+//
+// main and run follow RTSPtoWebRTC main.go (github.com/deepch/RTSPtoWebRTC
+// 46e6452): flags, signals, run(ctx, args, stderr) and graceful shutdown.
+// Streams, the API and the players are wired in by the next stages.
+package main
+
+import (
+	"context"
+	"flag"
+	"io"
+	"log"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/deepch/RTSPtoWeb/internal/config"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Stderr); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context, args []string, stderr io.Writer) error {
+	cfg, _, err := loadConfig(args, stderr)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	mux := http.NewServeMux()
+	httpSrv := &http.Server{Addr: cfg.Server.HTTPPort, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+
+	errc := make(chan error, 1)
+	go func() { errc <- httpSrv.ListenAndServe() }()
+	slog.Info("listening", "addr", cfg.Server.HTTPPort, "streams", len(cfg.Streams))
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	slog.Info("shutting down")
+	cancel()
+	shutdownCtx, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	return httpSrv.Shutdown(shutdownCtx)
+}
+
+// loadConfig reads the file named by -config, sets up logging at its
+// log_level and logs the config warnings. It returns the path, where the
+// config is saved back to (issue #398).
+func loadConfig(args []string, stderr io.Writer) (*config.Config, string, error) {
+	fl := flag.NewFlagSet("rtsptoweb", flag.ContinueOnError)
+	fl.SetOutput(stderr)
+	path := fl.String("config", "config.json", "path to the config file; changes made in the UI or API are saved to it")
+	if err := fl.Parse(args); err != nil {
+		return nil, "", err
+	}
+	cfg, warnings, err := config.Load(*path)
+	if err != nil {
+		return nil, "", err
+	}
+	level, _ := config.ParseLogLevel(cfg.Server.LogLevel) // checked by Load
+	slog.SetDefault(slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level})))
+	for _, w := range warnings {
+		slog.Warn(w)
+	}
+	return cfg, *path, nil
+}

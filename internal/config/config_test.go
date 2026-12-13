@@ -1,0 +1,204 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestParse(t *testing.T) {
+	cfg, warnings, err := Parse([]byte(`{
+	  "server": {
+	    "http_port": "8083",
+	    "log_level": "debug",
+	    "ice_servers": ["turn:turn.example:3478"],
+	    "ice_username": "u",
+	    "ice_credential": "p",
+	    "ice_candidates": ["203.0.113.7"],
+	    "webrtc_port_min": 50000,
+	    "webrtc_port_max": 50100,
+	    "cross_origin_domains": ["https://app.example"],
+	    "token": {"enable": true, "backend": "http://auth.example/check"}
+	  },
+	  "streams": {
+	    "cam": {"name": "Gate", "channels": {"0": {"url": "rtsp://user:pass@10.0.0.2/stream1", "on_demand": true, "debug": true,
+	      "insecure_skip_verify": true, "udp": true, "max_viewers": 3}}}
+	  }
+	}`))
+	if err != nil || len(warnings) != 0 {
+		t.Fatalf("Parse: %v %v", err, warnings)
+	}
+	if cfg.Server.HTTPPort != ":8083" {
+		t.Errorf("bare port not normalized: %q", cfg.Server.HTTPPort)
+	}
+	s := cfg.Server
+	if s.ICEUsername != "u" || s.ICECredential != "p" || s.ICECandidates[0] != "203.0.113.7" ||
+		s.WebRTCPortMin != 50000 || s.WebRTCPortMax != 50100 || s.CrossOriginDomains[0] != "https://app.example" ||
+		!s.Token.Enable || s.Token.Backend != "http://auth.example/check" {
+		t.Errorf("server = %+v", s)
+	}
+	want := Channel{URL: "rtsp://user:pass@10.0.0.2/stream1", OnDemand: true, Debug: true, InsecureTLS: true, UDP: true, MaxViewers: 3, DisableAudio: true}
+	if c := cfg.Streams["cam"].Channels["0"]; c != want {
+		t.Errorf("channel = %+v, want %+v", c, want)
+	}
+}
+
+// The config.json of master ce4559e is read without changes.
+func TestMasterConfig(t *testing.T) {
+	cfg, warnings, err := Load("testdata/master-config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(warnings, "\n")
+	for _, key := range []string{"rtsp_port", "http_dir", "http_debug", "server.debug", "server.defaults"} {
+		if !strings.Contains(got, key) {
+			t.Errorf("no warning about %s in %q", key, got)
+		}
+	}
+	if strings.Contains(got, "unknown field") {
+		t.Errorf("master keys reported as unknown: %q", got)
+	}
+	s := cfg.Server
+	if !s.HTTPDemo || s.HTTPLogin != "demo" || s.HTTPPassword != "demo" || s.HTTPAuth || s.HTTPPort != ":8083" ||
+		s.HTTPSCert != "server.crt" || s.HTTPSKey != "server.key" || s.HTTPSPort != ":443" ||
+		s.LogLevel != "debug" || s.Token.Backend != "http://127.0.0.1/test.php" || s.ICEServers[0] != "stun:stun.l.google.com:19302" {
+		t.Errorf("server = %+v", s)
+	}
+	st := cfg.Streams["27aec28e-6181-4753-9acd-0456a75f0289"]
+	ch := st.Channels["0"]
+	// rtmp:// loads; the channel reports the error once it runs (internal/source).
+	if st.Name != "111111111" || ch.URL != "rtmp://171.25.232.10/12d525bc9f014e209c1280bc0d46a87e" || ch.DisableAudio || ch.Debug {
+		t.Errorf("stream = %+v", st)
+	}
+}
+
+func TestAudioAndDefaults(t *testing.T) {
+	cfg, _, err := Parse([]byte(`{
+	  "streams": {"s": {"channels": {
+	    "0": {"url": "rtsp://a"},
+	    "1": {"url": "rtsp://b", "audio": true},
+	    "2": {"name": "own", "url": "rtsp://c", "max_viewers": 1}
+	  }}},
+	  "channel_defaults": {"name": "def", "on_demand": true, "audio": true, "max_viewers": 5}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chs := cfg.Streams["s"].Channels
+	if !chs["0"].DisableAudio || chs["1"].DisableAudio {
+		t.Errorf("audio: %+v", chs)
+	}
+	if e := cfg.Effective(chs["0"]); e.DisableAudio || !e.OnDemand || e.MaxViewers != 5 || e.Name != "def" {
+		t.Errorf("Effective(0) = %+v", e)
+	}
+	if e := cfg.Effective(chs["2"]); e.Name != "own" || e.MaxViewers != 1 {
+		t.Errorf("Effective(2) = %+v", e)
+	}
+	noDefaults := &Config{}
+	if e := noDefaults.Effective(chs["0"]); !e.DisableAudio || e.OnDemand {
+		t.Errorf("Effective without defaults = %+v", e)
+	}
+}
+
+func TestParseWarnsOnUnknownKeys(t *testing.T) {
+	_, warnings, err := Parse([]byte(`{"streams": {"cam": {"channels": {"0": {"url": "rtsp://x", "disable_audio": true}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], `"disable_audio"`) {
+		t.Fatalf("warnings = %v", warnings)
+	}
+}
+
+func TestParseErrors(t *testing.T) {
+	for name, data := range map[string]string{
+		"syntax":         `{"streams": }`,
+		"no url":         `{"streams": {"cam": {"channels": {"0": {}}}}}`,
+		"one port":       `{"server": {"webrtc_port_min": 50000}}`,
+		"reversed ports": `{"server": {"webrtc_port_min": 50010, "webrtc_port_max": 50000}}`,
+		"equal ports":    `{"server": {"webrtc_port_min": 50000, "webrtc_port_max": 50000}}`,
+		"port and range": `{"server": {"webrtc_port": 8443, "webrtc_port_min": 50000, "webrtc_port_max": 50100}}`,
+		"max_viewers":    `{"streams": {"cam": {"channels": {"0": {"url": "rtsp://x", "max_viewers": -1}}}}}`,
+		"log_level":      `{"server": {"log_level": "loud"}}`,
+	} {
+		if _, _, err := Parse([]byte(data)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+// Authorization is off unless the config turns it on: no demo:demo
+// (issues #584, #362).
+func TestNoDefaultCredentials(t *testing.T) {
+	for _, src := range []string{`{}`, `{"server": {}}`} {
+		cfg, _, err := Parse([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := cfg.Server; s.HTTPLogin != "" || s.HTTPPassword != "" || s.HTTPAuth {
+			t.Errorf("%s: server = %+v", src, s)
+		}
+	}
+	data, err := os.ReadFile("../../config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := cfg.Server; s.HTTPLogin != "" || s.HTTPPassword != "" || s.HTTPAuth || strings.Contains(string(data), "demo:demo") {
+		t.Errorf("config.json ships credentials: %+v", s)
+	}
+}
+
+func TestDefaults(t *testing.T) {
+	cfg, _, err := Parse([]byte(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.HTTPPort != DefaultAddr || cfg.Streams == nil || cfg.ChannelDefaults != nil {
+		t.Fatalf("defaults = %+v", cfg)
+	}
+	for in, want := range map[string]string{"": ":8083", "9000": ":9000", ":9000": ":9000", "127.0.0.1:80": "127.0.0.1:80"} {
+		if got := NormalizeAddr(in); got != want {
+			t.Errorf("NormalizeAddr(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "c.json")
+	os.WriteFile(path, []byte(`{"streams": {"cam": {"channels": {"0": {"url": "rtsp://x"}}}}}`), 0o600)
+	cfg, _, err := Load(path)
+	if err != nil || cfg.Streams["cam"].Channels["0"].URL != "rtsp://x" {
+		t.Fatalf("Load = %+v, %v", cfg, err)
+	}
+	if _, _, err := Load(filepath.Join(t.TempDir(), "missing.json")); !os.IsNotExist(err) {
+		t.Fatalf("missing file: %v", err)
+	}
+}
+
+func TestShippedConfigIsValid(t *testing.T) {
+	_, warnings, err := Load("../../config.json")
+	if err != nil || len(warnings) != 0 {
+		t.Fatalf("config.json: %v %v", err, warnings)
+	}
+}
+
+func TestShippedConfigRoundTrip(t *testing.T) {
+	cfg, _, err := Load("../../config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	again, _, err := Load(path)
+	if err != nil || !reflect.DeepEqual(cfg, again) {
+		t.Fatalf("round trip:\n%+v\n%+v\n%v", cfg, again, err)
+	}
+}
