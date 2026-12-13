@@ -39,6 +39,8 @@ type Options struct {
 	TokenTimeout time.Duration
 	// WebRTC configures the WebRTC players (webrtc.go).
 	WebRTC WebRTCOptions
+	// SaveDir is where save/mp4 writes, "save" by default as in master.
+	SaveDir string
 }
 
 // Server serves HTTP. Create it with New.
@@ -53,6 +55,8 @@ type Server struct {
 	// mu orders the changes and their saves, so config.json always holds
 	// the last change.
 	mu sync.Mutex
+
+	saves sync.WaitGroup // recordings of save/mp4
 }
 
 // New builds the handler over the registry.
@@ -65,6 +69,9 @@ func New(reg *streams.Registry, opts Options) *Server {
 	}
 	if opts.TokenTimeout <= 0 {
 		opts.TokenTimeout = time.Second
+	}
+	if opts.SaveDir == "" {
+		opts.SaveDir = "save"
 	}
 	s := &Server{
 		reg:   reg,
@@ -109,12 +116,17 @@ func (s *Server) routes() {
 	s.api("GET /stream/{uuid}/channel/{channel}/info", s.channelInfo)
 
 	s.video("POST /stream/{uuid}/channel/{channel}/webrtc", ProtoWebRTC, s.streamWebRTC)
+	s.video("GET /stream/{uuid}/channel/{channel}/save/mp4/fragment/{duration}", ProtoSave, s.saveMP4)
 
 	// Anything else is an error in the envelope as well.
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, errNotFound)
 	})
 }
+
+// Wait waits for the recordings save/mp4 started. They end by themselves
+// once the registry stops its channels.
+func (s *Server) Wait() { s.saves.Wait() }
 
 // ServeHTTP handles a request.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
