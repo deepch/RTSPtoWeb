@@ -61,7 +61,7 @@ func (c codes) has(v int) bool {
 
 // ---------------------------------------------------------------------------
 // Table 1. HTTP status codes of the management and video API (plan 1.4:
-// "коды HTTP: 404, 400, 401/403, 503 пока кодеков нет (#423)").
+// "HTTP codes: 404, 400, 401/403, 503 while there are no codecs (#423)").
 // Body stays in the {status, payload} envelope in both modes.
 // ---------------------------------------------------------------------------
 
@@ -86,7 +86,7 @@ var codeTable = map[string]codeCase{
 	"save_missing_stream": {"save/mp4 on a stream that does not exist (master: 200 empty body)",
 		codes{200}, codes{404}, "1.4 codes"},
 	"delete_post_or_delete": {"POST and DELETE on .../delete (master has GET only: gin 404)",
-		codes{404}, codes{200}, "1.4 \"GET .../delete остаётся, дополнительно POST и DELETE\""},
+		codes{404}, codes{200}, "1.4 \"GET .../delete stays, POST and DELETE are added\""},
 	"hls_no_segments": {"HLS playlist when no segments appear within 40 s (master: 200 empty)",
 		codes{200}, codes{503}, "1.4.1 HLS wait, otherwise 503"},
 }
@@ -230,7 +230,7 @@ var hlsIdleClose = 30 * time.Second
 // ce4559e: a request for the next part of the current segment works, a request
 // for part 0 of the next segment returns after ~3.7 s WITHOUT that part (the
 // 3 s wait in WaitIndex gives up and master answers 200 with an empty body).
-// The inventory's "блокирующий запрос на деле не блокирует" is this case.
+// The inventory's "the blocking request does not actually block" is this case.
 var hlsllBlockingReload = map[string]bool{
 	"next_part":    true,
 	"next_segment": pick(false, true),
@@ -244,7 +244,7 @@ var hlsllBlockingReload = map[string]bool{
 var mp4NameHasColon = pick(true, false)
 
 // ---------------------------------------------------------------------------
-// Table 9. RTSP restream (plan 0.1: "Исходящий RTSP-сервер rtsp_port уходит").
+// Table 9. RTSP restream (plan 0.1: "the outgoing RTSP server on rtsp_port is removed").
 // ---------------------------------------------------------------------------
 
 var rtspRestream = pick(true, false)

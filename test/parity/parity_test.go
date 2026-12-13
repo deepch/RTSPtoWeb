@@ -8,7 +8,7 @@ import (
 )
 
 // TestParity runs the 14 items of the stage 8 acceptance checklist
-// (rtsptoweb-refactor-plan.md, "Критерий паритета (этап 8)").
+// (rtsptoweb-refactor-plan.md, "Parity criterion (stage 8)").
 func TestParity(t *testing.T) {
 	t.Run("item01_config", item01Config)
 	t.Run("item02_config_fields", item02ConfigFields)
@@ -27,7 +27,7 @@ func TestParity(t *testing.T) {
 }
 
 // TestIssues holds the mandatory issue tests from the plan
-// ("Обязательные тесты по issues").
+// ("Mandatory issue tests").
 func TestIssues(t *testing.T) {
 	t.Run("issue473_367_url_query_roundtrip", issue473URLQuery)
 	t.Run("issue398_config_written_to_flag_path", issue398ConfigPath)

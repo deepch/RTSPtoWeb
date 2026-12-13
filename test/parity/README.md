@@ -2,7 +2,7 @@
 
 Black-box tests that compare a RTSPtoWeb binary with the behaviour of master
 ce4559e. They cover the 14-item acceptance checklist of the refactor plan
-("Критерий паритета (этап 8)") and the mandatory issue tests.
+("Parity criterion (stage 8)") and the mandatory issue tests.
 
 This directory is a separate Go module with the `parity` build tag, so the
 main module's `go test ./...` and `go vet ./...` never see it.
@@ -59,7 +59,7 @@ while writing the tests against master ce4559e:
 - HLS-LL blocking reload: a request for the next part of the current segment
   does block and returns it; a request for part 0 of the next segment returns
   after ~3.7 s without it (200, empty body). This is the inventory's
-  "не блокирует" case; Table 7 holds both.
+  "does not block" case; Table 7 holds both.
 - On a malformed JSON body master sends the `{status, payload}` envelope with
   `Content-Type: text/plain` (gin's BindJSON writes the header first).
 - Decisions recorded in the tables (Manager / Architect, plan 1.4.1):
