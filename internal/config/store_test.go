@@ -173,3 +173,29 @@ func TestSaveInPlaceWhenDirReadOnly(t *testing.T) {
 		t.Fatalf("Load = %+v, %v", got, err)
 	}
 }
+
+// The in-place write never chmods: on a file owned by another user (a
+// Docker mount) chmod fails with EPERM after the data is written.
+func TestSaveInPlaceDoesNotChmod(t *testing.T) {
+	origRename, origChmod := rename, chmod
+	t.Cleanup(func() { rename, chmod = origRename, origChmod })
+	rename = func(string, string) error { return &os.LinkError{Op: "rename", Err: syscall.EXDEV} }
+	chmod = func(f *os.File, mode os.FileMode) error {
+		if filepath.Base(f.Name()) == "config.json" {
+			return &os.PathError{Op: "chmod", Path: f.Name(), Err: syscall.EPERM}
+		}
+		return origChmod(f, mode)
+	}
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(path, []byte(`{}`), 0o640)
+	if err := Save(path, &Config{Server: Server{HTTPPort: ":9000"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := Load(path); err != nil || got.Server.HTTPPort != ":9000" {
+		t.Fatalf("Load = %+v, %v", got, err)
+	}
+	if fi, _ := os.Stat(path); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o640 {
+		t.Errorf("mode = %v", fi.Mode())
+	}
+}

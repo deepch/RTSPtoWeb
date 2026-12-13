@@ -9,8 +9,12 @@ import (
 	"syscall"
 )
 
-// rename is os.Rename; tests replace it to reach the fallback.
-var rename = os.Rename
+// rename and chmod are the os calls; tests replace them to reach the
+// fallback and to check that it does not change the mode.
+var (
+	rename = os.Rename
+	chmod  = (*os.File).Chmod
+)
 
 // Save writes cfg to path, the same file -config named (issue #398). URLs
 // keep their & < > as typed (issues #367, #473). Retired keys of master are
@@ -47,7 +51,11 @@ func Save(path string, cfg *Config) error {
 		return err
 	}
 	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if err := writeFile(tmp, buf.Bytes(), mode); err != nil {
+	if err := chmod(tmp, mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := writeFile(tmp, buf.Bytes()); err != nil {
 		return err
 	}
 	if err := rename(tmp.Name(), path); err != nil {
@@ -60,24 +68,24 @@ func Save(path string, cfg *Config) error {
 }
 
 // inPlace overwrites path itself, keeping its inode (and a Docker bind
-// mount on it). cause is the error that made the atomic way fail.
+// mount on it). cause is the error that made the atomic way fail. It does
+// not chmod: an existing file keeps its mode, OpenFile gives a new one
+// mode, and a chmod of a file owned by another user (a Docker mount) would
+// fail with EPERM after the data is already written.
 func inPlace(cause error, path string, data []byte, mode os.FileMode) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
 	if err != nil {
 		return errors.Join(cause, err)
 	}
-	if err := writeFile(f, data, mode); err != nil {
+	if err := writeFile(f, data); err != nil {
 		return errors.Join(cause, err)
 	}
 	return nil
 }
 
-// writeFile writes data, sets mode, syncs and closes f.
-func writeFile(f *os.File, data []byte, mode os.FileMode) error {
+// writeFile writes data, syncs and closes f.
+func writeFile(f *os.File, data []byte) error {
 	_, err := f.Write(data)
-	if err == nil {
-		err = f.Chmod(mode)
-	}
 	if err == nil {
 		err = f.Sync()
 	}
