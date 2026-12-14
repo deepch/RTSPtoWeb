@@ -331,8 +331,8 @@ func TestMSEServeCodecChange(t *testing.T) {
 	// a different codec ends the session
 	v.set([]av.CodecData{h265, f.codecs[1]})
 	v.ch <- f.packets[10]
-	if err := <-errc; !errors.Is(err, errMSECodecsChanged) {
-		t.Fatalf("Serve = %v, want errMSECodecsChanged", err)
+	if err := <-errc; !errors.Is(err, ErrCodecsChanged) {
+		t.Fatalf("Serve = %v, want ErrCodecsChanged", err)
 	}
 	select {
 	case <-v.closed:
@@ -405,7 +405,7 @@ func TestMSEServeCodecsFromViewer(t *testing.T) {
 	// Going back to H.264 is a real change.
 	v.set(h264.codecs)
 	v.ch <- h265.packets[0]
-	if err := <-errc; !errors.Is(err, errMSECodecsChanged) {
-		t.Fatalf("mseServe = %v, want errMSECodecsChanged", err)
+	if err := <-errc; !errors.Is(err, ErrCodecsChanged) {
+		t.Fatalf("mseServe = %v, want ErrCodecsChanged", err)
 	}
 }

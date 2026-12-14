@@ -3,19 +3,20 @@
 //
 // Taken from RTSPtoWSMP4f internal/server/media.go and server.go
 // (github.com/deepch/RTSPtoWSMP4f 64d6d38): Playable, Tracks, Serve with
-// vdk format/fmp4 (hvc1 for H.265, plan 1.7), sameCodecs, the WebSocket of
+// vdk format/fmp4 (hvc1 for H.265, plan 1.7), the WebSocket of
 // github.com/coder/websocket, the origin check and the close codes
 // 4000+HTTP status. The adaptation: the names carry an mse prefix, since
 // the other players share the package; the viewer comes from the channel of
 // internal/streams and also ends when the channel stops (Done); the timing
 // of master apiHTTPMSE.go (ping every 0.5s, close after 10s without a pong
 // or without video, 10s to write a message); the token backend with proto
-// "WS" is the video middleware of stage 3.
+// "WS" is the video middleware of stage 3; max_viewers is the count shared
+// with WebRTC (viewers.go); a codec change is ErrCodecsChanged (errors.go)
+// and a reconnect with the same codecs is told by sameCodecs (codecs.go).
 
 package server
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -56,9 +57,6 @@ var (
 	errMSENoTracks = errors.New("no playable video track: need H.264 or H.265")
 	// errMSENoVideo means a viewer received no video for too long.
 	errMSENoVideo = errors.New("no video for the viewer")
-	// errMSECodecsChanged means the camera now sends different codecs; the
-	// player has to start over with a new init segment.
-	errMSECodecsChanged = errors.New("stream codecs changed")
 	// errMSENoPong means the browser did not answer a ping in time.
 	errMSENoPong = errors.New("no pong from the browser")
 )
@@ -81,6 +79,14 @@ func (s *Server) mse(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
+	// max_viewers is one count per channel with WebRTC; over it the answer
+	// is 429 in the envelope, before the upgrade.
+	if !s.viewers.acquire(ch) {
+		slog.Debug("http: mse refused", "path", r.URL.Path, "code", http.StatusTooManyRequests)
+		writeJSON(w, http.StatusTooManyRequests, message{Status: 0, Payload: ErrTooManyViewers.Error()})
+		return
+	}
+	defer s.viewers.release(ch)
 	conn, err := websocket.Accept(w, r, s.mseAcceptOptions())
 	if err != nil {
 		return // Accept has written the HTTP error
@@ -205,7 +211,7 @@ var mseReasons = map[int]string{
 	http.StatusUnsupportedMediaType: errMSENoTracks.Error(),
 	http.StatusBadGateway:           errMSENoVideo.Error(),
 	http.StatusRequestTimeout:       errMSENoPong.Error(),
-	http.StatusResetContent:         errMSECodecsChanged.Error(),
+	http.StatusResetContent:         ErrCodecsChanged.Error(),
 	http.StatusServiceUnavailable:   "stream channel not available",
 	http.StatusInternalServerError:  "internal server error",
 }
@@ -218,7 +224,7 @@ func mseStatus(err error) int {
 		return http.StatusBadGateway
 	case errors.Is(err, errMSENoPong):
 		return http.StatusRequestTimeout
-	case errors.Is(err, errMSECodecsChanged):
+	case errors.Is(err, ErrCodecsChanged):
 		return http.StatusResetContent
 	case errors.Is(err, streams.ErrStopped), errors.Is(err, context.DeadlineExceeded):
 		return http.StatusServiceUnavailable
@@ -394,8 +400,8 @@ func mseServe(ctx context.Context, conn mseConn, v mseViewer, codecs []av.CodecD
 				if now, g := cv.Codecs(); g != gen && now != nil {
 					// A reconnect sets the codecs again; only a real
 					// change needs a new init segment.
-					if !mseSameCodecs(codecs, now) {
-						return errMSECodecsChanged
+					if !sameCodecs(codecs, now) {
+						return ErrCodecsChanged
 					}
 					gen = g
 				}
@@ -442,32 +448,4 @@ func mseServe(ctx context.Context, conn mseConn, v mseViewer, codecs []av.CodecD
 			haveVideo = true
 		}
 	}
-}
-
-// mseSameCodecs reports whether a reconnected camera sends the same tracks
-// with the same parameter sets.
-func mseSameCodecs(a, b []av.CodecData) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] == nil || b[i] == nil || a[i].Type() != b[i].Type() {
-			return false
-		}
-		switch x := a[i].(type) {
-		case h264parser.CodecData:
-			if !bytes.Equal(x.AVCDecoderConfRecordBytes(), b[i].(h264parser.CodecData).AVCDecoderConfRecordBytes()) {
-				return false
-			}
-		case h265parser.CodecData:
-			if !bytes.Equal(x.AVCDecoderConfRecordBytes(), b[i].(h265parser.CodecData).AVCDecoderConfRecordBytes()) {
-				return false
-			}
-		case aacparser.CodecData:
-			if !bytes.Equal(x.MPEG4AudioConfigBytes(), b[i].(aacparser.CodecData).MPEG4AudioConfigBytes()) {
-				return false
-			}
-		}
-	}
-	return true
 }

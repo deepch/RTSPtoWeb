@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -424,7 +426,7 @@ func TestMSEOrigin(t *testing.T) {
 // the text of an internal error.
 func TestMSECloseReason(t *testing.T) {
 	for _, err := range []error{
-		errMSENoTracks, errMSENoVideo, errMSENoPong, errMSECodecsChanged, streams.ErrStopped,
+		errMSENoTracks, errMSENoVideo, errMSENoPong, ErrCodecsChanged, streams.ErrStopped,
 		context.DeadlineExceeded, errors.New("fmp4: secret internal detail"),
 	} {
 		code := mseStatus(err)
@@ -436,4 +438,36 @@ func TestMSECloseReason(t *testing.T) {
 			t.Errorf("%v: reason %q leaks the error", err, reason)
 		}
 	}
+}
+
+// TestMSEMaxViewers: over max_viewers the answer is 429 in the envelope
+// before the upgrade; the slot is free again once the viewer left.
+func TestMSEMaxViewers(t *testing.T) {
+	cfg := `{"streams": {"cam": {"channels": {"0": {"url": "fake://cam", "max_viewers": 1}}}}}`
+	e := newMSEEnv(t, cfg, mseLoadFixture(t, false), nil)
+	first, _, err := e.dial(msePath, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.next(t)
+
+	_, resp, err := e.dial(msePath, true)
+	if err == nil || resp == nil || resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("second viewer: %v, %v; want 429", err, resp)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	var m message
+	if err := json.Unmarshal(body, &m); err != nil || m.Status != 0 || m.Payload != ErrTooManyViewers.Error() {
+		t.Errorf("429 body %s", body)
+	}
+
+	first.conn.Close(websocket.StatusNormalClosure, "")
+	eventually(t, "the slot to be released", func() bool {
+		c, _, err := e.dial(msePath, true)
+		if err != nil {
+			return false
+		}
+		c.conn.CloseNow()
+		return true
+	})
 }
