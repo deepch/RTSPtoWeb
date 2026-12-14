@@ -223,6 +223,9 @@ func (s *Server) hlsPlaylist(w http.ResponseWriter, r *http.Request, ss *session
 	}
 }
 
+// errHLSClosed is the answer to a request that comes after Close.
+var errHLSClosed = errors.New("hls is shutting down")
+
 // errPlaylistNotReady is the answer when the playlist did not fill in
 // PlaylistWait.
 var errPlaylistNotReady = errors.New("playlist not ready")
@@ -243,7 +246,7 @@ func hlsStatusOf(err error) int {
 		// the camera is connected but silent
 		return http.StatusBadGateway
 	case errors.Is(err, relay.ErrNotReady), errors.Is(err, streams.ErrStopped), errors.Is(err, errPlaylistNotReady),
-		errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), errors.Is(err, errHLSClosed):
 		return http.StatusServiceUnavailable
 	}
 	return http.StatusInternalServerError
@@ -331,6 +334,12 @@ func newSessions(opts hls.Options, codec, idle, silent time.Duration) *sessions 
 // needed and waiting until the first codecs are known.
 func (ss *sessions) muxer(ctx context.Context, ch *streams.Channel) (*hls.Muxer, error) {
 	ss.mu.Lock()
+	// After stop no session starts: a request that outlived a timed-out
+	// HTTP Shutdown must not call wg.Add while stop waits.
+	if ss.ctx.Err() != nil {
+		ss.mu.Unlock()
+		return nil, errHLSClosed
+	}
 	s, ok := ss.byCh[ch]
 	if !ok {
 		s = &session{name: ch.Stream() + "/" + ch.ID(), ch: ch, opts: ss.opts, codecTimeout: ss.codec, idle: ss.idle, silent: ss.silent, gone: make(chan struct{})}

@@ -692,3 +692,27 @@ func TestHLSCodecsChangeBeforeSubscribe(t *testing.T) {
 		t.Error("init.mp4 does not carry the SPS sent before Subscribe")
 	}
 }
+
+// TestHLSAfterClose: a request after Close is answered 503 and starts no
+// session.
+func TestHLSAfterClose(t *testing.T) {
+	e := newHLSEnv(t, hlsCams)
+	e.srv.Close()
+	for _, path := range []string{
+		"/stream/cam/channel/0/hls/live/init.mp4",
+		"/stream/cam/channel/0/hlsll/live/init.mp4",
+		"/stream/cam/channel/0/hls/live/index.m3u8",
+	} {
+		if got := e.do("GET", path, ""); got.code != http.StatusServiceUnavailable {
+			t.Errorf("%s: %d %s", path, got.code, got.body)
+		}
+	}
+	for _, ss := range []*sessions{e.srv.hls.plain, e.srv.hls.ll} {
+		ss.mu.Lock()
+		n := len(ss.byCh)
+		ss.mu.Unlock()
+		if n != 0 {
+			t.Errorf("%d sessions after Close", n)
+		}
+	}
+}
