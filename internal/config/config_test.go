@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParse(t *testing.T) {
@@ -114,14 +115,18 @@ func TestParseWarnsOnUnknownKeys(t *testing.T) {
 
 func TestParseErrors(t *testing.T) {
 	for name, data := range map[string]string{
-		"syntax":         `{"streams": }`,
-		"no url":         `{"streams": {"cam": {"channels": {"0": {}}}}}`,
-		"one port":       `{"server": {"webrtc_port_min": 50000}}`,
-		"reversed ports": `{"server": {"webrtc_port_min": 50010, "webrtc_port_max": 50000}}`,
-		"equal ports":    `{"server": {"webrtc_port_min": 50000, "webrtc_port_max": 50000}}`,
-		"port and range": `{"server": {"webrtc_port": 8443, "webrtc_port_min": 50000, "webrtc_port_max": 50100}}`,
-		"max_viewers":    `{"streams": {"cam": {"channels": {"0": {"url": "rtsp://x", "max_viewers": -1}}}}}`,
-		"log_level":      `{"server": {"log_level": "loud"}}`,
+		"syntax":               `{"streams": }`,
+		"no url":               `{"streams": {"cam": {"channels": {"0": {}}}}}`,
+		"one port":             `{"server": {"webrtc_port_min": 50000}}`,
+		"reversed ports":       `{"server": {"webrtc_port_min": 50010, "webrtc_port_max": 50000}}`,
+		"equal ports":          `{"server": {"webrtc_port_min": 50000, "webrtc_port_max": 50000}}`,
+		"port and range":       `{"server": {"webrtc_port": 8443, "webrtc_port_min": 50000, "webrtc_port_max": 50100}}`,
+		"max_viewers":          `{"streams": {"cam": {"channels": {"0": {"url": "rtsp://x", "max_viewers": -1}}}}}`,
+		"log_level":            `{"server": {"log_level": "loud"}}`,
+		"save_max_duration":    `{"server": {"save_max_duration": "forever"}}`,
+		"save_max_duration -":  `{"server": {"save_max_duration": "-1h"}}`,
+		"save_max_per_channel": `{"server": {"save_max_per_channel": -1}}`,
+		"save_max_total":       `{"server": {"save_max_total": -1}}`,
 	} {
 		if _, _, err := Parse([]byte(data)); err == nil {
 			t.Errorf("%s: no error", name)
@@ -227,5 +232,33 @@ func TestShippedConfigRoundTrip(t *testing.T) {
 	again, _, err := Load(path)
 	if err != nil || !reflect.DeepEqual(cfg, again) {
 		t.Fatalf("round trip:\n%+v\n%+v\n%v", cfg, again, err)
+	}
+}
+
+// TestSaveLimits: the save/mp4 limits, their defaults and the warning for
+// a removed duration cap.
+func TestSaveLimits(t *testing.T) {
+	for _, tc := range []struct {
+		data         string
+		dur          time.Duration
+		perChan, all int
+		warns        bool
+	}{
+		{`{}`, time.Hour, 2, 16, false},
+		{`{"server": {"save_max_duration": "30m", "save_max_per_channel": 1, "save_max_total": 4}}`, 30 * time.Minute, 1, 4, false},
+		{`{"server": {"save_max_duration": " 2h ", "save_max_per_channel": 0, "save_max_total": 0}}`, 2 * time.Hour, 2, 16, false},
+		{`{"server": {"save_max_duration": "0"}}`, 0, 2, 16, true},
+	} {
+		cfg, warnings, err := Parse([]byte(tc.data))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.data, err)
+		}
+		if (len(warnings) != 0) != tc.warns {
+			t.Errorf("%s: warnings %q", tc.data, warnings)
+		}
+		s := cfg.Server
+		if s.SaveMax() != tc.dur || s.SavePerChannel() != tc.perChan || s.SaveTotal() != tc.all {
+			t.Errorf("%s: %v %d %d, want %v %d %d", tc.data, s.SaveMax(), s.SavePerChannel(), s.SaveTotal(), tc.dur, tc.perChan, tc.all)
+		}
 	}
 }

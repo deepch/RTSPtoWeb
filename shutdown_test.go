@@ -64,7 +64,9 @@ func (f *frameSource) run() {
 }
 
 // TestShutdownFinishesRecording: a save/mp4 recording still running when
-// the process stops leaves a valid MP4 with its index.
+// the process stops leaves a valid MP4 with its index. The recording is
+// held just before it writes the index, past the end of the channels
+// (reg.Wait), so the test fails unless shutdown waits for it.
 func TestShutdownFinishesRecording(t *testing.T) {
 	saveDir := filepath.Join(t.TempDir(), "save")
 	codec, err := h264parser.NewCodecDataFromSPSAndPPS(testSPS, testPPS)
@@ -84,7 +86,11 @@ func TestShutdownFinishesRecording(t *testing.T) {
 	if err := reg.AddStream("cam", config.Stream{Channels: map[string]config.Channel{"0": {URL: "fake://cam"}}}); err != nil {
 		t.Fatal(err)
 	}
-	srv := server.New(reg, server.Options{SaveDir: saveDir})
+	held, release := make(chan struct{}), make(chan struct{})
+	srv := server.New(reg, server.Options{SaveDir: saveDir, BeforeMP4Trailer: func() {
+		close(held)
+		<-release
+	}})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -116,12 +122,27 @@ func TestShutdownFinishesRecording(t *testing.T) {
 
 	sctx, done := context.WithTimeout(context.Background(), 5*time.Second)
 	defer done()
-	start := time.Now()
-	if err := shutdown(sctx, cancel, []*http.Server{httpSrv}, srv, reg); err != nil {
-		t.Fatalf("shutdown = %v", err)
+	stopped := make(chan error, 1)
+	go func() { stopped <- shutdown(sctx, cancel, []*http.Server{httpSrv}, srv, reg) }()
+	select {
+	case <-held: // the channel stopped and the recording is about to finish
+	case <-time.After(3 * time.Second):
+		t.Fatal("the recording did not end when the channels stopped")
 	}
-	if d := time.Since(start); d > 3*time.Second {
-		t.Errorf("shutdown took %v", d)
+	reg.Wait() // the channels are gone and the recording still runs
+	select {
+	case err := <-stopped:
+		t.Fatalf("shutdown returned while the recording was running: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatalf("shutdown = %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("shutdown did not return after the recording finished")
 	}
 
 	files, _ := filepath.Glob(filepath.Join(saveDir, "cam", "0", "*.mp4"))

@@ -41,6 +41,9 @@ type Options struct {
 	WebRTC WebRTCOptions
 	// SaveDir is where save/mp4 writes, "save" by default as in master.
 	SaveDir string
+	// BeforeMP4Trailer, when set, is called by a save/mp4 recording just
+	// before it writes the MP4 index. Tests use it to hold a recording.
+	BeforeMP4Trailer func()
 }
 
 // Server serves HTTP. Create it with New.
@@ -56,7 +59,7 @@ type Server struct {
 	// the last change.
 	mu sync.Mutex
 
-	saves sync.WaitGroup // recordings of save/mp4
+	rec recordings // of save/mp4
 }
 
 // New builds the handler over the registry.
@@ -124,9 +127,9 @@ func (s *Server) routes() {
 	})
 }
 
-// Wait waits for the recordings save/mp4 started. They end by themselves
-// once the registry stops its channels.
-func (s *Server) Wait() { s.saves.Wait() }
+// Wait refuses new save/mp4 recordings and waits for the running ones.
+// They end by themselves once the registry stops its channels.
+func (s *Server) Wait() { s.rec.wait() }
 
 // ServeHTTP handles a request.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

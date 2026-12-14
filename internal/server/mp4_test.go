@@ -107,6 +107,13 @@ func readMP4(t *testing.T, dir string) ([]av.CodecData, []av.Packet) {
 	if err != nil || len(files) != 1 {
 		t.Fatalf("files in %s: %v %v", dir, files, err)
 	}
+	return readMP4File(t, files[0])
+}
+
+// readMP4File demuxes one MP4 file.
+func readMP4File(t *testing.T, name string) ([]av.CodecData, []av.Packet) {
+	t.Helper()
+	files := []string{name}
 	data, err := os.ReadFile(files[0])
 	if err != nil {
 		t.Fatal(err)
@@ -154,6 +161,20 @@ func TestSaveMP4(t *testing.T) {
 		t.Fatalf("got %d %q", got.code, got.body)
 	}
 	e.srv.Wait()
+	for p, want := range map[string]os.FileMode{
+		filepath.Join(dir, "cam"):      os.ModeDir | 0o750,
+		filepath.Join(dir, "cam", "0"): os.ModeDir | 0o750,
+	} {
+		if fi, err := os.Stat(p); err != nil || fi.Mode() != want {
+			t.Errorf("%s: mode %v %v, want %v", p, fi.Mode(), err, want)
+		}
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "cam", "0", "*.mp4"))
+	for _, f := range files {
+		if fi, err := os.Stat(f); err != nil || fi.Mode() != 0o640 {
+			t.Errorf("%s: mode %v %v, want 0640", f, fi.Mode(), err)
+		}
+	}
 	codecs, pkts := readMP4(t, filepath.Join(dir, "cam", "0"))
 	if len(codecs) != 1 || codecs[0].Type() != av.H264 {
 		t.Fatalf("codecs %v", codecs)
