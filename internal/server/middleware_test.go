@@ -121,13 +121,13 @@ func TestToken(t *testing.T) {
 		ProtoHLS:    "GET /stream/{uuid}/channel/{channel}/hls/live/index.m3u8",
 		ProtoMSE:    "GET /stream/{uuid}/channel/{channel}/mse",
 		ProtoWebRTC: "POST /stream/{uuid}/channel/{channel}/webrtc",
-		ProtoSave:   "GET /stream/{uuid}/channel/{channel}/save/mp4/fragment/{duration}",
+		ProtoSave:   "GET /test/stream/{uuid}/channel/{channel}/save", // the real route is in TestSaveMP4Token
 	}
 	paths := map[string]string{
 		ProtoHLS:    "/stream/cam/channel/1/hls/live/index.m3u8",
 		ProtoMSE:    "/stream/cam/channel/1/mse",
 		ProtoWebRTC: "/stream/cam/channel/1/webrtc",
-		ProtoSave:   "/stream/cam/channel/1/save/mp4/fragment/10",
+		ProtoSave:   "/test/stream/cam/channel/1/save",
 	}
 	method := func(proto string) string {
 		if proto == ProtoWebRTC {

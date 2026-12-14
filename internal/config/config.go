@@ -19,6 +19,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Config is the content of config.json.
@@ -69,6 +70,65 @@ type Server struct {
 	// CrossOriginDomains lists origins allowed by CORS. Empty means any
 	// origin, without credentials.
 	CrossOriginDomains []string `json:"cross_origin_domains,omitempty"`
+	// SaveMaxDuration is the longest recording save/mp4 accepts, a Go
+	// duration such as "30m" or "2h". Empty means "1h"; "0" removes the
+	// cap (with a warning at load). See SaveMax.
+	SaveMaxDuration string `json:"save_max_duration,omitempty"`
+	// SaveMaxPerChannel limits the save/mp4 recordings of one channel at
+	// once; 0 means 2. SaveMaxTotal limits all of them; 0 means 16. The
+	// limits cannot be turned off.
+	SaveMaxPerChannel int `json:"save_max_per_channel,omitempty"`
+	SaveMaxTotal      int `json:"save_max_total,omitempty"`
+}
+
+// The defaults of the save/mp4 limits.
+const (
+	DefaultSaveMaxDuration   = time.Hour
+	DefaultSaveMaxPerChannel = 2
+	DefaultSaveMaxTotal      = 16
+)
+
+// SaveMax returns save_max_duration: DefaultSaveMaxDuration when it is
+// empty, 0 when the cap is removed. Normalize has checked it.
+func (s Server) SaveMax() time.Duration {
+	if strings.TrimSpace(s.SaveMaxDuration) == "" {
+		return DefaultSaveMaxDuration
+	}
+	d, _ := time.ParseDuration(strings.TrimSpace(s.SaveMaxDuration))
+	return d
+}
+
+// SavePerChannel returns save_max_per_channel or its default.
+func (s Server) SavePerChannel() int {
+	if s.SaveMaxPerChannel <= 0 {
+		return DefaultSaveMaxPerChannel
+	}
+	return s.SaveMaxPerChannel
+}
+
+// SaveTotal returns save_max_total or its default.
+func (s Server) SaveTotal() int {
+	if s.SaveMaxTotal <= 0 {
+		return DefaultSaveMaxTotal
+	}
+	return s.SaveMaxTotal
+}
+
+// checkSave checks the save/mp4 limits.
+func (s Server) checkSave() error {
+	var errs []error
+	if v := strings.TrimSpace(s.SaveMaxDuration); v != "" {
+		if d, err := time.ParseDuration(v); err != nil || d < 0 {
+			errs = append(errs, fmt.Errorf("config: save_max_duration %q is not a duration such as \"1h\" (\"0\" removes the cap)", s.SaveMaxDuration))
+		}
+	}
+	if s.SaveMaxPerChannel < 0 {
+		errs = append(errs, errors.New("config: save_max_per_channel must not be negative"))
+	}
+	if s.SaveMaxTotal < 0 {
+		errs = append(errs, errors.New("config: save_max_total must not be negative"))
+	}
+	return errors.Join(errs...)
 }
 
 // Token configures the external authorization backend.
@@ -130,6 +190,9 @@ func Parse(data []byte) (*Config, []string, error) {
 	if err := cfg.Normalize(); err != nil {
 		return nil, warnings, err
 	}
+	if strings.TrimSpace(cfg.Server.SaveMaxDuration) != "" && cfg.Server.SaveMax() == 0 {
+		warnings = append(warnings, "config: save_max_duration is 0, save/mp4 recordings have no length limit")
+	}
 	return &cfg, warnings, nil
 }
 
@@ -148,6 +211,9 @@ func (c *Config) Normalize() error {
 	}
 	var errs []error
 	if _, err := ParseLogLevel(c.Server.LogLevel); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.Server.checkSave(); err != nil {
 		errs = append(errs, err)
 	}
 	for _, id := range slices.Sorted(maps.Keys(c.Streams)) {
