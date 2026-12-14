@@ -5,7 +5,8 @@
 // The streams registry is built like the relay hub in RTSPtoWebRTC run, and
 // internal/server is its handler as there; the players and the UI are wired
 // in by the next stages. https.go adds the HTTPS listener of master next to
-// the HTTP one; both are shut down together.
+// the HTTP one, and the port 80 listener of https_auto_tls; all are shut
+// down together.
 package main
 
 import (
@@ -53,17 +54,22 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 
 	srv := server.New(reg, server.Options{Config: cfg, ConfigPath: path})
 	httpSrv := &http.Server{Addr: cfg.Server.HTTPPort, Handler: srv, ReadHeaderTimeout: 10 * time.Second}
-	httpsSrv, err := newHTTPSServer(cfg.Server, srv)
+	httpsSrv, acme, err := newHTTPSServer(cfg.Server, srv)
 	if err != nil {
 		cancel()
 		reg.Wait()
 		return err
 	}
+	servers := []*http.Server{httpSrv}
+	if acme != nil {
+		if s := acmeHTTP(acme, httpSrv); s != nil {
+			servers = append(servers, s)
+		}
+	}
 
 	errc := make(chan error, 2)
 	go func() { errc <- httpSrv.ListenAndServe() }()
 	slog.Info("listening", "addr", cfg.Server.HTTPPort, "streams", len(cfg.Streams))
-	servers := []*http.Server{httpSrv}
 	if httpsSrv != nil {
 		go func() { errc <- httpsSrv.ListenAndServeTLS("", "") }()
 		slog.Info("listening https", "addr", httpsSrv.Addr, "auto_tls", cfg.Server.HTTPSAutoTLS)
@@ -72,7 +78,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 
 	select {
 	case err = <-errc:
-		// One listener failed; the other one is shut down below.
+		// One listener failed; the others are shut down below.
 	case <-ctx.Done():
 		slog.Info("shutting down")
 	}

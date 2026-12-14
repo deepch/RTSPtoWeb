@@ -102,7 +102,7 @@ func TestRunHTTPS(t *testing.T) {
 	waitListening(t, httpsAddr)
 
 	tlsClient := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
-	defer tlsClient.CloseIdleConnections()
+	plain := &http.Client{Transport: &http.Transport{}}
 
 	// A stream added over HTTPS is seen over HTTP: one handler, one registry.
 	body := `{"name":"cam","channels":{"0":{"url":"rtsp://127.0.0.1:1/a","on_demand":true}}}`
@@ -117,17 +117,21 @@ func TestRunHTTPS(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("add over https: %d", resp.StatusCode)
 	}
-	codeHTTP, bodyHTTP := get(t, http.DefaultClient, "http://"+httpAddr+"/streams")
+	codeHTTP, bodyHTTP := get(t, plain, "http://"+httpAddr+"/streams")
 	codeHTTPS, bodyHTTPS := get(t, tlsClient, "https://"+httpsAddr+"/streams")
 	if codeHTTP != http.StatusOK || codeHTTPS != http.StatusOK || bodyHTTP != bodyHTTPS || !strings.Contains(bodyHTTP, `"cam"`) {
 		t.Errorf("http %d %s\nhttps %d %s", codeHTTP, bodyHTTP, codeHTTPS, bodyHTTPS)
 	}
 
 	// Plain HTTP on the TLS port is refused, as by gin RunTLS in master.
-	if code, _ := get(t, http.DefaultClient, "http://"+httpsAddr+"/streams"); code != http.StatusBadRequest {
+	if code, _ := get(t, plain, "http://"+httpsAddr+"/streams"); code != http.StatusBadRequest {
 		t.Errorf("plain http on https_port: %d", code)
 	}
 
+	// A connection the client dialed but sent nothing on is "new" for the
+	// server, and Shutdown waits up to 5 s for it; close them first.
+	tlsClient.CloseIdleConnections()
+	plain.CloseIdleConnections()
 	cancel()
 	select {
 	case err := <-errc:
@@ -199,13 +203,13 @@ func TestRunHTTPSPortInUse(t *testing.T) {
 }
 
 func TestNewHTTPSServer(t *testing.T) {
-	if srv, err := newHTTPSServer(config.Server{HTTPSCert: "x", HTTPSKey: "y"}, http.NotFoundHandler()); srv != nil || err != nil {
-		t.Errorf("https off: %v, %v", srv, err)
+	if srv, m, err := newHTTPSServer(config.Server{HTTPSCert: "x", HTTPSKey: "y"}, http.NotFoundHandler()); srv != nil || m != nil || err != nil {
+		t.Errorf("https off: %v, %v, %v", srv, m, err)
 	}
 	certFile, keyFile, _ := selfSigned(t, t.TempDir())
 	for port, want := range map[string]string{"": ":443", " 8443 ": ":8443", "127.0.0.1:8443": "127.0.0.1:8443"} {
-		srv, err := newHTTPSServer(config.Server{HTTPS: true, HTTPSPort: port, HTTPSCert: certFile, HTTPSKey: keyFile}, http.NotFoundHandler())
-		if err != nil || srv.Addr != want || len(srv.TLSConfig.Certificates) != 1 {
+		srv, m, err := newHTTPSServer(config.Server{HTTPS: true, HTTPSPort: port, HTTPSCert: certFile, HTTPSKey: keyFile}, http.NotFoundHandler())
+		if err != nil || m != nil || srv.Addr != want || len(srv.TLSConfig.Certificates) != 1 {
 			t.Errorf("https_port %q: %v, %v", port, srv, err)
 		}
 	}
@@ -214,9 +218,9 @@ func TestNewHTTPSServer(t *testing.T) {
 	// the tls-alpn-01 challenge is answered on this listener.
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
-	srv, err := newHTTPSServer(config.Server{HTTPS: true, HTTPSAutoTLS: true, HTTPSAutoTLSName: "cam.example.com"}, http.NotFoundHandler())
-	if err != nil {
-		t.Fatal(err)
+	srv, m, err := newHTTPSServer(config.Server{HTTPS: true, HTTPSAutoTLS: true, HTTPSAutoTLSName: "cam.example.com"}, http.NotFoundHandler())
+	if err != nil || m == nil {
+		t.Fatal(m, err)
 	}
 	if srv.Addr != ":443" || srv.TLSConfig.GetCertificate == nil || !slices.Contains(srv.TLSConfig.NextProtos, "acme-tls/1") {
 		t.Errorf("auto tls: addr %q, next protos %v", srv.Addr, srv.TLSConfig.NextProtos)
@@ -273,5 +277,134 @@ func TestHTTPSConfigRoundTrip(t *testing.T) {
 	}
 	if !reflect.DeepEqual(again.Server, cfg.Server) {
 		t.Errorf("after save and load: %+v, want %+v", again.Server, cfg.Server)
+	}
+}
+
+func TestSamePort(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{":80", ":80", true},
+		{"127.0.0.1:80", ":80", true},
+		{":http", ":80", true},
+		{":8083", ":80", false},
+		{"8083", ":80", false},
+	} {
+		if got := samePort(c.a, c.b); got != c.want {
+			t.Errorf("samePort(%q, %q) = %v", c.a, c.b, got)
+		}
+	}
+}
+
+// startAutoTLS runs with https_auto_tls on and acmeHTTPAddr set to port80;
+// it returns the HTTP address and a stop function that checks run's result.
+func startAutoTLS(t *testing.T, httpAddr, port80 string) func() {
+	t.Helper()
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	old := acmeHTTPAddr
+	acmeHTTPAddr = port80
+	t.Cleanup(func() { acmeHTTPAddr = old })
+	httpsAddr := freeAddr(t)
+	path := writeConfig(t, map[string]any{
+		"http_port": httpAddr, "https": true, "https_port": httpsAddr,
+		"https_auto_tls": true, "https_auto_tls_name": "cam.example.com",
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() { errc <- run(ctx, []string{"-config", path}, io.Discard) }()
+	waitListening(t, httpAddr)
+	waitListening(t, httpsAddr)
+	return func() {
+		t.Helper()
+		// See TestRunHTTPS: no spare client connections at Shutdown.
+		noRedirect.CloseIdleConnections()
+		cancel()
+		select {
+		case err := <-errc:
+			if err != nil {
+				t.Fatalf("run = %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("run did not stop")
+		}
+	}
+}
+
+// challenge asks addr for an unknown http-01 token of cam.example.com;
+// autocert answers 404 with its own message.
+func challenge(t *testing.T, addr string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/.well-known/acme-challenge/unknown", nil)
+	req.Host = "cam.example.com"
+	resp, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(body)
+}
+
+var noRedirect = &http.Client{Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+// With https_auto_tls, port 80 answers the http-01 challenge and redirects
+// everything else to HTTPS, as gin-gonic/autotls did in master.
+func TestRunAutoTLSPort80(t *testing.T) {
+	httpAddr, port80 := freeAddr(t), freeAddr(t)
+	stop := startAutoTLS(t, httpAddr, port80)
+	waitListening(t, port80)
+
+	resp, err := noRedirect.Get("http://" + port80 + "/streams?x=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusFound || loc != "https://127.0.0.1:443/streams?x=1" {
+		t.Errorf("port 80: %d, Location %q", resp.StatusCode, loc)
+	}
+	if code, body := challenge(t, port80); code != http.StatusNotFound || !strings.Contains(body, "acme/autocert") {
+		t.Errorf("http-01 on port 80: %d %q", code, body)
+	}
+	if code, _ := get(t, noRedirect, "http://"+httpAddr+"/streams"); code != http.StatusOK {
+		t.Errorf("http_port: %d", code)
+	}
+
+	stop()
+	if c, err := net.Dial("tcp", port80); err == nil {
+		c.Close()
+		t.Error("port 80 listener still open after shutdown")
+	}
+}
+
+// When http_port is port 80, no second listener is opened: the HTTP handler
+// is wrapped, so the API keeps working there without a redirect and the
+// http-01 challenge is answered too.
+func TestRunAutoTLSHTTPPortIs80(t *testing.T) {
+	httpAddr := freeAddr(t)
+	stop := startAutoTLS(t, httpAddr, httpAddr)
+	defer stop()
+	if code, body := get(t, noRedirect, "http://"+httpAddr+"/streams"); code != http.StatusOK || !strings.Contains(body, `"status"`) {
+		t.Errorf("api on http_port: %d %q", code, body)
+	}
+	if code, body := challenge(t, httpAddr); code != http.StatusNotFound || !strings.Contains(body, "acme/autocert") {
+		t.Errorf("http-01 on http_port: %d %q", code, body)
+	}
+}
+
+// A busy or forbidden port 80 only warns: tls-alpn-01 on https_port still
+// works, so run starts and serves HTTP.
+func TestRunAutoTLSPort80Busy(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	httpAddr := freeAddr(t)
+	stop := startAutoTLS(t, httpAddr, ln.Addr().String())
+	defer stop()
+	if code, _ := get(t, noRedirect, "http://"+httpAddr+"/streams"); code != http.StatusOK {
+		t.Errorf("http_port: %d", code)
 	}
 }
