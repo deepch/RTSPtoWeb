@@ -7,7 +7,11 @@
 #   get a scratch image holding what distroless static holds: CA certificates,
 #   tzdata, /etc/passwd and /etc/group with root and nonroot, /tmp;
 # - config stays at /config/config.json as in the master image; web/ is not
-#   copied (it is embedded with go:embed), and save/ (MP4 recordings) is a volume.
+#   copied (it is embedded with go:embed), and save/ (MP4 recordings) is a volume;
+# - XDG_CACHE_HOME is /cache, a volume, so the autocert certificate cache
+#   (os.UserCacheDir()/golang-autocert = /cache/golang-autocert) survives
+#   container recreation and Let's Encrypt is not asked for a new certificate
+#   each time; mount it, e.g. -v rtsptoweb-cache:/cache.
 
 ARG TARGETARCH
 ARG TARGETVARIANT
@@ -21,6 +25,8 @@ ARG TARGETOS TARGETARCH TARGETVARIANT
 RUN if [ "$TARGETARCH" = arm ]; then export GOARM="${TARGETVARIANT#v}"; fi; \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w" -o /rtsptoweb .
+# Empty /cache directory, copied into the final image on both bases.
+RUN mkdir -p /cache
 # Root file system of the scratch image for platforms without distroless.
 RUN test -d /usr/share/zoneinfo || { apt-get update && apt-get install -y --no-install-recommends tzdata; } \
     && mkdir -p /rootfs/etc/ssl/certs /rootfs/usr/share /rootfs/tmp /rootfs/home/nonroot /rootfs/root \
@@ -51,6 +57,11 @@ COPY --from=build /rtsptoweb /app/rtsptoweb
 COPY config.json /config/config.json
 # MP4 recordings are written to save/ under the working directory.
 VOLUME /app/save
+# os.UserCacheDir() is $XDG_CACHE_HOME; autocert keeps certificates in
+# /cache/golang-autocert. The image runs as root, so /cache is writable.
+COPY --from=build /cache /cache
+ENV XDG_CACHE_HOME=/cache
+VOLUME /cache
 # webrtc_port has no default (0, off) in RTSPtoWebRTC @ 46e6452 or in config.json,
 # so only HTTP is exposed; publish webrtc_port with -p N:N/udp -p N:N/tcp.
 EXPOSE 8083
