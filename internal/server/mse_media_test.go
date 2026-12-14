@@ -379,3 +379,33 @@ func TestMSEServeDropsTimeGoingBack(t *testing.T) {
 	msgs, _ := mseServeAll(t, f, pkts)
 	mseProbe(t, msgs, "h264,avc1")
 }
+
+// TestMSEServeCodecsFromViewer: codecs that changed between the codec wait
+// and Subscribe go out in the init segment; a later change ends the session.
+func TestMSEServeCodecsFromViewer(t *testing.T) {
+	h264 := mseLoadFixture(t, false)
+	h265 := mseLoadFixture(t, true)
+	v := mseNewViewer(h264.codecs)
+	v.set(h265.codecs) // the camera changed before the viewer subscribed
+	rec := &mseRecorder{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	errc := make(chan error, 1)
+	go func() { errc <- mseServe(ctx, rec, v, h264.codecs, time.Second, nil) }()
+	deadline := time.Now().Add(3 * time.Second)
+	for rec.count() < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	rec.mu.Lock()
+	first := string(rec.msgs[0][1:])
+	rec.mu.Unlock()
+	if !strings.HasPrefix(first, "hvc1.") {
+		t.Fatalf("codecs message %q, want the viewer's H.265", first)
+	}
+	// Going back to H.264 is a real change.
+	v.set(h264.codecs)
+	v.ch <- h265.packets[0]
+	if err := <-errc; !errors.Is(err, errMSECodecsChanged) {
+		t.Fatalf("mseServe = %v, want errMSECodecsChanged", err)
+	}
+}

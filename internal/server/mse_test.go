@@ -322,8 +322,8 @@ func TestMSEChannelStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, reason := c.closed(t, 3*time.Second)
-	if code != 4000+http.StatusServiceUnavailable || reason != streams.ErrStopped.Error() {
-		t.Errorf("closed with %d %q, want 4503 %q", code, reason, streams.ErrStopped)
+	if code != 4000+http.StatusServiceUnavailable || reason != "stream channel not available" {
+		t.Errorf("closed with %d %q, want 4503", code, reason)
 	}
 }
 
@@ -386,6 +386,54 @@ func TestMSEToken(t *testing.T) {
 		_, resp, err := e.dial(msePath+tc.query, true)
 		if err == nil || resp == nil || resp.StatusCode != tc.code {
 			t.Errorf("%q: %v, %v; want %d", tc.query, err, resp, tc.code)
+		}
+	}
+}
+
+// TestMSEOrigin: cross_origin_domains limits the WebSocket origin; an entry
+// without a scheme is a bare host.
+func TestMSEOrigin(t *testing.T) {
+	cfg := `{"server": {"cross_origin_domains": ["example.com", "https://player.example.org"]}, "streams": {"cam": {"channels": {"0": {"url": "fake://cam"}}}}}`
+	e := newMSEEnv(t, cfg, mseLoadFixture(t, false), nil)
+	for _, tc := range []struct {
+		origin string
+		ok     bool
+	}{
+		{"https://example.com", true},
+		{"http://example.com", true},
+		{"https://player.example.org", true},
+		{"https://evil.example.net", false},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		h := http.Header{"Origin": []string{tc.origin}}
+		conn, resp, err := websocket.Dial(ctx, e.url+msePath, &websocket.DialOptions{HTTPHeader: h})
+		cancel()
+		if tc.ok && err != nil {
+			t.Errorf("%s refused: %v", tc.origin, err)
+		}
+		if !tc.ok && (err == nil || resp == nil || resp.StatusCode != http.StatusForbidden) {
+			t.Errorf("%s: %v, %v; want 403", tc.origin, err, resp)
+		}
+		if conn != nil {
+			conn.CloseNow()
+		}
+	}
+}
+
+// TestMSECloseReason: the close reason is a fixed text per status, never
+// the text of an internal error.
+func TestMSECloseReason(t *testing.T) {
+	for _, err := range []error{
+		errMSENoTracks, errMSENoVideo, errMSENoPong, errMSECodecsChanged, streams.ErrStopped,
+		context.DeadlineExceeded, errors.New("fmp4: secret internal detail"),
+	} {
+		code := mseStatus(err)
+		reason, ok := mseReasons[code]
+		if !ok || reason == "" || len(reason) > 123 {
+			t.Errorf("%v: status %d has no reason", err, code)
+		}
+		if strings.Contains(reason, "fmp4") {
+			t.Errorf("%v: reason %q leaks the error", err, reason)
 		}
 	}
 }

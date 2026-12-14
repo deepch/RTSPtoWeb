@@ -86,6 +86,7 @@ func (s *Server) mse(w http.ResponseWriter, r *http.Request) {
 		return // Accept has written the HTTP error
 	}
 	defer conn.CloseNow()
+	log := slog.With("stream", ch.Stream(), "channel", ch.ID())
 	conn.SetReadLimit(4096)
 
 	// The reader answers pings, reads pongs and notices the browser
@@ -109,20 +110,18 @@ func (s *Server) mse(w http.ResponseWriter, r *http.Request) {
 	codecs, err := ch.Codecs(cctx)
 	ccancel()
 	if err != nil {
-		mseCloseWith(conn, mseCause(ctx, err))
+		mseCloseWith(conn, log, mseCause(ctx, err))
 		return
 	}
 	v, err := ch.Subscribe()
 	if err != nil {
-		mseCloseWith(conn, err)
+		mseCloseWith(conn, log, err)
 		return
 	}
 	var stats mseStats
 	err = mseServe(ctx, mseWS{conn, mseWriteTimeout}, v, codecs, mseNoVideoTimeout, &stats)
 	err = mseCause(ctx, err)
-	slog.Info("mse: viewer left", "stream", ch.Stream(), "channel", ch.ID(),
-		"fragments", stats.Fragments, "bytes", stats.Bytes, "err", err)
-	mseCloseWith(conn, err)
+	mseCloseWith(conn, log.With("fragments", stats.Fragments, "bytes", stats.Bytes), err)
 }
 
 // msePing pings the browser every interval, as master did, and cancels the
@@ -168,6 +167,13 @@ func (s *Server) mseAcceptOptions() *websocket.AcceptOptions {
 	}
 	var hosts []string
 	for _, o := range origins {
+		// An entry without a scheme, "example.com", is a bare host.
+		if !strings.Contains(o, "://") {
+			if h := strings.TrimRight(o, "/"); h != "" {
+				hosts = append(hosts, h)
+			}
+			continue
+		}
 		if u, err := url.Parse(o); err == nil && u.Host != "" {
 			hosts = append(hosts, u.Host)
 		}
@@ -175,18 +181,33 @@ func (s *Server) mseAcceptOptions() *websocket.AcceptOptions {
 	return &websocket.AcceptOptions{OriginPatterns: hosts}
 }
 
-// mseCloseWith ends the WebSocket with a status the player understands:
-// 1000 for a normal end, 4000+HTTP status for errors.
-func mseCloseWith(conn *websocket.Conn, err error) {
+// mseCloseWith logs why the session ended and closes the WebSocket with a
+// status the player understands: 1000 for a normal end, 4000+HTTP status
+// for errors. The reason is a fixed text per status; the error itself,
+// which may carry muxer or network details, goes only to the log.
+func mseCloseWith(conn *websocket.Conn, log *slog.Logger, err error) {
 	if err == nil || errors.Is(err, context.Canceled) {
+		log.Info("mse: viewer left")
 		conn.Close(websocket.StatusNormalClosure, "")
 		return
 	}
-	reason := err.Error()
-	if len(reason) > 120 { // a close frame holds 123 bytes of reason
-		reason = reason[:120]
+	code := mseStatus(err)
+	if code == http.StatusInternalServerError {
+		log.Warn("mse: session failed", "err", err)
+	} else {
+		log.Info("mse: viewer closed", "code", 4000+code, "err", err)
 	}
-	conn.Close(websocket.StatusCode(4000+mseStatus(err)%1000), reason)
+	conn.Close(websocket.StatusCode(4000+code), mseReasons[code])
+}
+
+// mseReasons are the close reasons, one per status.
+var mseReasons = map[int]string{
+	http.StatusUnsupportedMediaType: errMSENoTracks.Error(),
+	http.StatusBadGateway:           errMSENoVideo.Error(),
+	http.StatusRequestTimeout:       errMSENoPong.Error(),
+	http.StatusResetContent:         errMSECodecsChanged.Error(),
+	http.StatusServiceUnavailable:   "stream channel not available",
+	http.StatusInternalServerError:  "internal server error",
 }
 
 func mseStatus(err error) int {
@@ -307,6 +328,17 @@ func mseServe(ctx context.Context, conn mseConn, v mseViewer, codecs []av.CodecD
 	if st == nil {
 		st = &mseStats{}
 	}
+	// The codecs and their generation are read together from the viewer,
+	// after it subscribed: a change between the codec wait and Subscribe
+	// would otherwise go out in the init segment unnoticed. The codecs
+	// argument is what the source had when the caller waited for it.
+	cv, _ := v.(mseCodecViewer)
+	var gen uint64
+	if cv != nil {
+		if now, g := cv.Codecs(); now != nil {
+			codecs, gen = now, g
+		}
+	}
 	keep, sub, mime := mseTracks(codecs)
 	if len(keep) == 0 {
 		return errMSENoTracks
@@ -338,11 +370,6 @@ func mseServe(ctx context.Context, conn mseConn, v mseViewer, codecs []av.CodecD
 		return err
 	}
 
-	cv, _ := v.(mseCodecViewer)
-	var gen uint64
-	if cv != nil {
-		_, gen = cv.Codecs()
-	}
 	var (
 		started   bool
 		base      time.Duration // source time of the first key frame
