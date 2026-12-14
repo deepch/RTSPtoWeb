@@ -17,7 +17,9 @@
 #   /cache, /app/save, /config and /config/config.json belong to 65532:65532,
 #   so the volumes Docker creates from them and the config saved from the API
 #   are writable. Volumes created by an older image are owned by root; chown
-#   them to 65532:65532 or run with --user 0.
+#   them to 65532:65532 or run with --user 0. config.json holds the server
+#   password and camera URLs with credentials: it is 0600 in a 0700 /config,
+#   and a save from the API keeps the mode of the file it replaces.
 
 ARG TARGETARCH
 ARG TARGETVARIANT
@@ -38,8 +40,9 @@ RUN if [ "$TARGETARCH" = arm ]; then export GOARM="${TARGETVARIANT#v}"; fi; \
 COPY config.json /writable/config/config.json
 RUN mkdir -p /writable/cache /writable/save \
     && chown -R 65532:65532 /writable \
-    && chmod 755 /writable/cache /writable/config /writable/save \
-    && chmod 644 /writable/config/config.json
+    && chmod 755 /writable/cache /writable/save \
+    && chmod 700 /writable/config \
+    && chmod 600 /writable/config/config.json
 # Root file system of the scratch image for platforms without distroless.
 RUN test -d /usr/share/zoneinfo || { apt-get update && apt-get install -y --no-install-recommends tzdata; } \
     && mkdir -p /rootfs/etc/ssl/certs /rootfs/usr/share /rootfs/tmp /rootfs/home/nonroot /rootfs/root \

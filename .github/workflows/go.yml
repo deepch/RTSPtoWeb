@@ -77,6 +77,32 @@ jobs:
           for f in app app/rtsptoweb; do
             echo "$f $(owner $f)"; [ "$(owner $f)" = 0/0 ]
           done
+          # config.json holds passwords and camera credentials.
+          mode() { awk -v want="$1" '{n=$6; sub(/^\.\//, "", n); sub(/\/$/, "", n); if (n == want) print $1}' files.txt; }
+          echo "config $(mode config)"; [ "$(mode config)" = drwx------ ]
+          echo "config/config.json $(mode config/config.json)"; [ "$(mode config/config.json)" = -rw------- ]
+      - name: A config save keeps config.json 0600
+        # POST /stream/{id}/add writes config.json (temporary file and
+        # rename); the mode is read back from the container's file system.
+        run: |
+          for user in default 0; do
+            [ $user = default ] && opt= || opt="--user $user"
+            docker run -d --name save-$user -p 8085:8083 $opt rtsptoweb
+            for i in $(seq 20); do curl -s -o /dev/null localhost:8085/ && break; sleep 1; done
+            code=$(curl -s -o body.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+              -d '{"name":"probe","channels":{"0":{"url":"rtsp://10.0.0.1/probe","on_demand":true}}}' \
+              localhost:8085/stream/probe/add)
+            cat body.json; echo " user $user: HTTP $code"
+            docker logs save-$user
+            docker stop save-$user
+            docker export save-$user | tar -tvf - --numeric-owner | grep -E ' (\./)?config(/|$)' > save.txt
+            docker rm save-$user
+            cat save.txt
+            [ "$code" = 200 ]
+            grep -Eq '^-rw------- 65532/65532 .* (\./)?config/config\.json$' save.txt || { [ $user = 0 ] && grep -Eq '^-rw------- 0/0 .* (\./)?config/config\.json$' save.txt; }
+            grep -Eq '^drwx------ 65532/65532 .* (\./)?config/?$' save.txt
+            if grep -q 'config\.json\.tmp' save.txt; then echo "temporary file left"; exit 1; fi
+          done
       - name: Volumes created by this image are writable by 65532
         # The image has no shell: a busybox sidecar with the image's user
         # writes to the volumes the previous step's container created.
