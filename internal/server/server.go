@@ -124,6 +124,7 @@ func (s *Server) routes() {
 	s.video("POST /stream/{uuid}/channel/{channel}/webrtc", ProtoWebRTC, s.streamWebRTC)
 	s.video("GET /stream/{uuid}/channel/{channel}/save/mp4/fragment/{duration}", ProtoSave, s.saveMP4)
 	s.hlsRoutes()
+	s.mseRoutes()
 
 	// Anything else is an error in the envelope as well.
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

@@ -214,8 +214,8 @@ func TestTokenBackendDown(t *testing.T) {
 	url := b.URL
 	b.Close()
 	e := newEnv(t, `{"server": {"token": {"enable": true, "backend": "`+url+`"}}, "streams": {}}`)
-	e.srv.video("GET /stream/{uuid}/channel/{channel}/mse", ProtoMSE, fakeHandler)
-	if got := e.do("GET", "/stream/a/channel/0/mse?token=x", ""); got.code != http.StatusForbidden {
+	e.srv.video("GET /test/stream/{uuid}/channel/{channel}/mse", ProtoMSE, fakeHandler)
+	if got := e.do("GET", "/test/stream/a/channel/0/mse?token=x", ""); got.code != http.StatusForbidden {
 		t.Errorf("got %d %s", got.code, got.body)
 	}
 }
@@ -224,8 +224,8 @@ func TestTokenBackendDown(t *testing.T) {
 func TestTokenDisabled(t *testing.T) {
 	b := newTokenBackend(t)
 	e := newEnv(t, `{"server": {"token": {"enable": false, "backend": "`+b.URL+`"}}, "streams": {}}`)
-	e.srv.video("GET /stream/{uuid}/channel/{channel}/mse", ProtoMSE, fakeHandler)
-	if got := e.do("GET", "/stream/a/channel/0/mse", ""); got.code != http.StatusOK {
+	e.srv.video("GET /test/stream/{uuid}/channel/{channel}/mse", ProtoMSE, fakeHandler)
+	if got := e.do("GET", "/test/stream/a/channel/0/mse", ""); got.code != http.StatusOK {
 		t.Errorf("got %d", got.code)
 	}
 	if _, _, n := b.last(); n != 0 {
