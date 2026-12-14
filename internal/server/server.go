@@ -48,7 +48,7 @@ type Server struct {
 	mux     *http.ServeMux
 	handler http.Handler
 	token   *http.Client
-	peers   webrtcPeers // WebRTC peers per channel, for max_viewers
+	viewers viewerCount // WebRTC and MSE viewers per channel, for max_viewers
 
 	// mu orders the changes and their saves, so config.json always holds
 	// the last change.

@@ -211,7 +211,7 @@ func TestForwardSkipsUnsupportedTracks(t *testing.T) {
 	v.ch <- av.Packet{Idx: 0, Data: []byte{2}} // H.264
 	v.ch <- av.Packet{Idx: 7, Data: []byte{3}} // unknown index
 	err := Forward(context.Background(), m, v, codecs, 50*time.Millisecond)
-	if !errors.Is(err, ErrNoPackets) {
+	if !errors.Is(err, relay.ErrNoPackets) {
 		t.Fatalf("err = %v, want ErrNoPackets", err)
 	}
 	if len(m.packets) != 1 || m.packets[0].Data[0] != 2 {
@@ -292,7 +292,7 @@ func TestForwardUpdatesCodecs(t *testing.T) {
 	eventually(t, "first packet", func() bool { n, _ := m.state(); return n == 1 })
 	v.set(h264(t), aac(t)) // new SPS/PPS, same tracks
 	v.ch <- av.Packet{Idx: 0, Data: []byte{2}, IsKeyFrame: true}
-	if err := <-errc; !errors.Is(err, ErrNoPackets) {
+	if err := <-errc; !errors.Is(err, relay.ErrNoPackets) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(m.updates) != 1 || m.updates[0].Type() != av.H264 {
@@ -389,10 +389,10 @@ func TestWebRTCRejectsBadOffer(t *testing.T) {
 	if n := e.channel(t, "cam", "0").Status().Viewers; n != 0 {
 		t.Fatal("viewer leaked after a failed offer")
 	}
-	e.srv.peers.mu.Lock()
-	defer e.srv.peers.mu.Unlock()
-	if len(e.srv.peers.n) != 0 {
-		t.Fatalf("peer count leaked: %v", e.srv.peers.n)
+	e.srv.viewers.mu.Lock()
+	defer e.srv.viewers.mu.Unlock()
+	if len(e.srv.viewers.n) != 0 {
+		t.Fatalf("viewer count leaked: %v", e.srv.viewers.n)
 	}
 }
 

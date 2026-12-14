@@ -21,10 +21,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/deepch/vdk/av"
+	"github.com/deepch/vdk/av/relay"
 	webrtc "github.com/deepch/vdk/format/webrtcv4"
 	"github.com/pion/ice/v4"
 
@@ -60,18 +60,8 @@ type Muxer interface {
 // ErrNoTracks means the stream has no codec a browser can play over WebRTC.
 var ErrNoTracks = errors.New("no WebRTC compatible track: need H264/H265 video or PCMA, PCMU, Opus audio")
 
-// ErrNoPackets means a viewer received nothing for too long.
-var ErrNoPackets = errors.New("no packets for the viewer")
-
 // ErrPeerGone means the WebRTC peer closed or failed.
 var ErrPeerGone = errors.New("peer connection closed")
-
-// ErrCodecsChanged means the camera now sends a different set of tracks;
-// the browser has to negotiate again.
-var ErrCodecsChanged = errors.New("stream codecs changed")
-
-// ErrTooManyViewers is returned when a channel has max_viewers peers.
-var ErrTooManyViewers = errors.New("stream has the maximum number of viewers")
 
 var errBadOffer = errors.New("bad SDP offer")
 
@@ -113,7 +103,7 @@ func Forward(ctx context.Context, m Muxer, v Viewer, codecs []av.CodecData, time
 		case <-m.Done():
 			return ErrPeerGone
 		case <-silence.C:
-			return ErrNoPackets
+			return relay.ErrNoPackets
 		case pkt := <-v.Packets():
 			silence.Reset(timeout)
 			if cv != nil {
@@ -154,13 +144,6 @@ func updateCodecs(m Muxer, old, now []av.CodecData) error {
 		}
 	}
 	return nil
-}
-
-// webrtcPeers counts the peers of each channel for max_viewers. The zero
-// value is ready to use.
-type webrtcPeers struct {
-	mu sync.Mutex
-	n  map[*streams.Channel]int
 }
 
 // streamWebRTC is POST /stream/{uuid}/channel/{channel}/webrtc: the form field
@@ -251,7 +234,7 @@ func (s *Server) connect(ctx context.Context, ch *streams.Channel, offer64 strin
 	if !hasTracks(codecs) {
 		return "", ErrNoTracks
 	}
-	if !s.acquire(ch) {
+	if !s.viewers.acquire(ch) {
 		return "", ErrTooManyViewers
 	}
 	o := s.opts.WebRTC
@@ -272,13 +255,13 @@ func (s *Server) connect(ctx context.Context, ch *streams.Channel, offer64 strin
 	answer, err := m.WriteHeader(codecs, offer64)
 	if err != nil {
 		m.Close()
-		s.release(ch)
+		s.viewers.release(ch)
 		// The pion error goes to the log only.
 		slog.Info("webrtc: bad SDP offer", "channel", ch.Stream()+"/"+ch.ID(), "err", err)
 		return "", badRequest{errBadOffer}
 	}
 	go func() {
-		defer s.release(ch)
+		defer s.viewers.release(ch)
 		s.serve(ch, m, codecs)
 	}()
 	return answer, nil
@@ -292,31 +275,6 @@ func hasTracks(codecs []av.CodecData) bool {
 		}
 	}
 	return false
-}
-
-// acquire counts a peer against the channel's max_viewers. Peers count
-// from the offer on, so a burst of offers cannot overshoot the limit.
-func (s *Server) acquire(ch *streams.Channel) bool {
-	p := &s.peers
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.n == nil {
-		p.n = map[*streams.Channel]int{}
-	}
-	if limit := ch.Config().MaxViewers; limit > 0 && p.n[ch] >= limit {
-		return false
-	}
-	p.n[ch]++
-	return true
-}
-
-func (s *Server) release(ch *streams.Channel) {
-	p := &s.peers
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.n[ch]--; p.n[ch] <= 0 {
-		delete(p.n, ch)
-	}
 }
 
 // serve feeds one peer. It subscribes only once the peer is connected:
