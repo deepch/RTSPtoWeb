@@ -33,6 +33,11 @@ import (
 // defaultHTTPSAddr is used when https_port is empty.
 const defaultHTTPSAddr = ":443"
 
+// idleTimeout closes keep-alive connections that wait for a next request.
+// There is no ReadTimeout or WriteTimeout: MSE WebSockets and blocking HLS
+// requests stay open for long.
+const idleTimeout = 120 * time.Second
+
 // acmeHTTPAddr is where https_auto_tls answers the http-01 challenge and
 // redirects to HTTPS, as gin-gonic/autotls did on ":http". Tests change it.
 var acmeHTTPAddr = ":80"
@@ -63,6 +68,11 @@ func newHTTPSServer(s config.Server, h http.Handler) (*http.Server, *autocert.Ma
 		}
 		// Answers the tls-alpn-01 challenge on this listener.
 		tlsConfig = m.TLSConfig()
+		if _, port, err := net.SplitHostPort(addr); err == nil {
+			if n, err := net.LookupPort("tcp", port); err != nil || n != 443 {
+				slog.Warn("https_auto_tls: Let's Encrypt checks tls-alpn-01 on port 443 only; forward 443 to https_port or keep port 80 open for http-01", "https_port", addr)
+			}
+		}
 	} else {
 		if s.HTTPSCert == "" || s.HTTPSKey == "" {
 			return nil, nil, errors.New("https needs https_cert and https_key, or https_auto_tls")
@@ -73,16 +83,16 @@ func newHTTPSServer(s config.Server, h http.Handler) (*http.Server, *autocert.Ma
 		}
 		tlsConfig = &tls.Config{Certificates: []tls.Certificate{cert}}
 	}
-	return &http.Server{Addr: addr, Handler: h, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second}, m, nil
+	return &http.Server{Addr: addr, Handler: h, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: idleTimeout}, m, nil
 }
 
 // acmeHTTP serves the http-01 challenge of m on port 80 (acmeHTTPAddr).
 // When httpSrv listens on that port, its handler is wrapped, so the API and
 // the UI keep working there without a redirect, and nil is returned.
-// Otherwise a server with the challenge and a redirect to HTTPS is started
-// and returned for shutdown. If port 80 is busy or not permitted, it warns
+// Otherwise a server with the challenge and redirect (see httpsRedirect)
+// is started and returned for shutdown. If port 80 is busy or not permitted, it warns
 // and returns nil: tls-alpn-01 on https_port still gets the certificate.
-func acmeHTTP(m *autocert.Manager, httpSrv *http.Server) *http.Server {
+func acmeHTTP(m *autocert.Manager, httpSrv *http.Server, redirect http.Handler) *http.Server {
 	if samePort(httpSrv.Addr, acmeHTTPAddr) {
 		httpSrv.Handler = m.HTTPHandler(httpSrv.Handler)
 		return nil
@@ -92,7 +102,7 @@ func acmeHTTP(m *autocert.Manager, httpSrv *http.Server) *http.Server {
 		slog.Warn("https_auto_tls: no http-01 challenge and redirect to HTTPS, only tls-alpn-01 on https_port", "addr", acmeHTTPAddr, "err", err)
 		return nil
 	}
-	srv := &http.Server{Addr: acmeHTTPAddr, Handler: m.HTTPHandler(nil), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: acmeHTTPAddr, Handler: m.HTTPHandler(redirect), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: idleTimeout}
 	go func() {
 		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			slog.Warn("https_auto_tls: http-01 listener stopped", "addr", acmeHTTPAddr, "err", err)
@@ -100,6 +110,27 @@ func acmeHTTP(m *autocert.Manager, httpSrv *http.Server) *http.Server {
 	}()
 	slog.Info("listening for http-01 and redirect to https", "addr", acmeHTTPAddr)
 	return srv
+}
+
+// httpsRedirect sends GET and HEAD requests to
+// https://name[:port]/path?query, with the port of httpsAddr (left out when
+// it is 443), and answers other methods with 400, as the default fallback
+// of autocert.Manager.HTTPHandler does; that one keeps the request host
+// and always uses port 443.
+func httpsRedirect(name, httpsAddr string) http.Handler {
+	host := strings.TrimSpace(name)
+	if _, port, err := net.SplitHostPort(httpsAddr); err == nil {
+		if n, err := net.LookupPort("tcp", port); err == nil && n != 443 {
+			host = net.JoinHostPort(host, port)
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "Use HTTPS", http.StatusBadRequest)
+			return
+		}
+		http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusFound)
+	})
 }
 
 // samePort reports whether the listen addresses a and b use the same port.

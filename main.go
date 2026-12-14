@@ -53,7 +53,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 
 	srv := server.New(reg, server.Options{Config: cfg, ConfigPath: path})
-	httpSrv := &http.Server{Addr: cfg.Server.HTTPPort, Handler: srv, ReadHeaderTimeout: 10 * time.Second}
+	httpSrv := &http.Server{Addr: cfg.Server.HTTPPort, Handler: srv, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: idleTimeout}
 	httpsSrv, acme, err := newHTTPSServer(cfg.Server, srv)
 	if err != nil {
 		cancel()
@@ -62,7 +62,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	servers := []*http.Server{httpSrv}
 	if acme != nil {
-		if s := acmeHTTP(acme, httpSrv); s != nil {
+		if s := acmeHTTP(acme, httpSrv, httpsRedirect(cfg.Server.HTTPSAutoTLSName, httpsSrv.Addr)); s != nil {
 			servers = append(servers, s)
 		}
 	}

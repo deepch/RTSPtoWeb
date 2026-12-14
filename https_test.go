@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -11,9 +12,11 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -298,15 +301,14 @@ func TestSamePort(t *testing.T) {
 }
 
 // startAutoTLS runs with https_auto_tls on and acmeHTTPAddr set to port80;
-// it returns the HTTP address and a stop function that checks run's result.
-func startAutoTLS(t *testing.T, httpAddr, port80 string) func() {
+// it returns a stop function that checks run's result.
+func startAutoTLS(t *testing.T, httpAddr, httpsAddr, port80 string) func() {
 	t.Helper()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	old := acmeHTTPAddr
 	acmeHTTPAddr = port80
 	t.Cleanup(func() { acmeHTTPAddr = old })
-	httpsAddr := freeAddr(t)
 	path := writeConfig(t, map[string]any{
 		"http_port": httpAddr, "https": true, "https_port": httpsAddr,
 		"https_auto_tls": true, "https_auto_tls_name": "cam.example.com",
@@ -352,8 +354,8 @@ var noRedirect = &http.Client{Transport: &http.Transport{}, CheckRedirect: func(
 // With https_auto_tls, port 80 answers the http-01 challenge and redirects
 // everything else to HTTPS, as gin-gonic/autotls did in master.
 func TestRunAutoTLSPort80(t *testing.T) {
-	httpAddr, port80 := freeAddr(t), freeAddr(t)
-	stop := startAutoTLS(t, httpAddr, port80)
+	httpAddr, httpsAddr, port80 := freeAddr(t), freeAddr(t), freeAddr(t)
+	stop := startAutoTLS(t, httpAddr, httpsAddr, port80)
 	waitListening(t, port80)
 
 	resp, err := noRedirect.Get("http://" + port80 + "/streams?x=1")
@@ -361,7 +363,8 @@ func TestRunAutoTLSPort80(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusFound || loc != "https://127.0.0.1:443/streams?x=1" {
+	_, httpsPort, _ := net.SplitHostPort(httpsAddr)
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusFound || loc != "https://cam.example.com:"+httpsPort+"/streams?x=1" {
 		t.Errorf("port 80: %d, Location %q", resp.StatusCode, loc)
 	}
 	if code, body := challenge(t, port80); code != http.StatusNotFound || !strings.Contains(body, "acme/autocert") {
@@ -383,7 +386,7 @@ func TestRunAutoTLSPort80(t *testing.T) {
 // http-01 challenge is answered too.
 func TestRunAutoTLSHTTPPortIs80(t *testing.T) {
 	httpAddr := freeAddr(t)
-	stop := startAutoTLS(t, httpAddr, httpAddr)
+	stop := startAutoTLS(t, httpAddr, freeAddr(t), httpAddr)
 	defer stop()
 	if code, body := get(t, noRedirect, "http://"+httpAddr+"/streams"); code != http.StatusOK || !strings.Contains(body, `"status"`) {
 		t.Errorf("api on http_port: %d %q", code, body)
@@ -402,9 +405,66 @@ func TestRunAutoTLSPort80Busy(t *testing.T) {
 	}
 	defer ln.Close()
 	httpAddr := freeAddr(t)
-	stop := startAutoTLS(t, httpAddr, ln.Addr().String())
+	stop := startAutoTLS(t, httpAddr, freeAddr(t), ln.Addr().String())
 	defer stop()
 	if code, _ := get(t, noRedirect, "http://"+httpAddr+"/streams"); code != http.StatusOK {
 		t.Errorf("http_port: %d", code)
+	}
+}
+
+// The redirect goes to https_auto_tls_name on https_port, not to the
+// request host on 443.
+func TestHTTPSRedirect(t *testing.T) {
+	for _, c := range []struct{ addr, want string }{
+		{":443", "https://cam.example.com/a/b?x=1&y=2"},
+		{":https", "https://cam.example.com/a/b?x=1&y=2"},
+		{":8443", "https://cam.example.com:8443/a/b?x=1&y=2"},
+		{"0.0.0.0:8443", "https://cam.example.com:8443/a/b?x=1&y=2"},
+	} {
+		h := httpsRedirect(" cam.example.com ", c.addr)
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(method, "http://10.0.0.5/a/b?x=1&y=2", nil))
+			if loc := w.Header().Get("Location"); w.Code != http.StatusFound || loc != c.want {
+				t.Errorf("%s %s: %d %q, want %q", c.addr, method, w.Code, loc, c.want)
+			}
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "http://10.0.0.5/a", nil))
+		if w.Code != http.StatusBadRequest || w.Header().Get("Location") != "" {
+			t.Errorf("%s POST: %d %q", c.addr, w.Code, w.Header().Get("Location"))
+		}
+	}
+}
+
+// https_auto_tls on a port other than 443 warns: Let's Encrypt checks
+// tls-alpn-01 on 443 only.
+func TestAutoTLSPortWarning(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	old := slog.Default()
+	defer slog.SetDefault(old)
+	for port, warn := range map[string]bool{"": false, ":443": false, "0.0.0.0:443": false, ":8443": true} {
+		var buf bytes.Buffer
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		if _, _, err := newHTTPSServer(config.Server{HTTPS: true, HTTPSPort: port, HTTPSAutoTLS: true, HTTPSAutoTLSName: "cam.example.com"}, http.NotFoundHandler()); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(buf.String(), "port 443 only"); got != warn {
+			t.Errorf("https_port %q: warning %v, want %v: %q", port, got, warn, buf.String())
+		}
+	}
+}
+
+// Both servers close idle keep-alive connections; no read or write
+// timeout cuts MSE WebSockets or blocking HLS requests.
+func TestServerTimeouts(t *testing.T) {
+	certFile, keyFile, _ := selfSigned(t, t.TempDir())
+	srv, _, err := newHTTPSServer(config.Server{HTTPS: true, HTTPSCert: certFile, HTTPSKey: keyFile}, http.NotFoundHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if srv.IdleTimeout != 120*time.Second || srv.ReadTimeout != 0 || srv.WriteTimeout != 0 {
+		t.Errorf("https server timeouts: idle %v, read %v, write %v", srv.IdleTimeout, srv.ReadTimeout, srv.WriteTimeout)
 	}
 }
