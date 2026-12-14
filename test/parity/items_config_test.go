@@ -262,7 +262,9 @@ func item02ConfigFields(t *testing.T) {
 				t.Errorf("server.%s missing after save", k)
 				continue
 			}
-			if !reflect.DeepEqual(normLevel(k, got), normLevel(k, v)) {
+			// A zero value inside a nested object (token.enable: false) may
+			// be omitted on save: the file loads to the same config.
+			if !reflect.DeepEqual(dropZero(normLevel(k, got)), dropZero(normLevel(k, v))) {
 				t.Errorf("server.%s = %#v, want %#v", k, got, v)
 			}
 		}
@@ -317,6 +319,21 @@ func normLevel(k string, v any) any {
 		return "warning"
 	}
 	return v
+}
+
+// dropZero removes zero-valued keys from a JSON object (one level).
+func dropZero(v any) any {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	out := map[string]any{}
+	for k, x := range m {
+		if !isZero(x) {
+			out[k] = x
+		}
+	}
+	return out
 }
 
 func nz(v any) any {

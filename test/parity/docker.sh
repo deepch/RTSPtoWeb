@@ -21,8 +21,17 @@ if ! docker buildx version >/dev/null 2>&1; then
   exit 77
 fi
 
+# The default "docker" driver cannot build several platforms at once; use a
+# temporary docker-container builder for that step.
+BUILDER=rtsptoweb-parity-$$
+docker buildx create --name "$BUILDER" --driver docker-container >/dev/null
+cleanup_builder() { docker buildx rm "$BUILDER" >/dev/null 2>&1 || true; }
+trap cleanup_builder EXIT
+
 echo "== buildx: $PLATFORMS"
-docker buildx build --platform "$PLATFORMS" -f "$ROOT/Dockerfile" "$ROOT"
+docker buildx build --builder "$BUILDER" --platform "$PLATFORMS" -f "$ROOT/Dockerfile" "$ROOT"
+cleanup_builder
+trap - EXIT
 
 echo "== local build and smoke run"
 docker buildx build --load -t "$TAG" -f "$ROOT/Dockerfile" "$ROOT"
@@ -33,14 +42,18 @@ url="http://127.0.0.1:$hostport"
 
 code=000
 for _ in $(seq 1 30); do
-  code=$(curl -s -o /dev/null -w '%{http_code}' "$url/" || true)
-  [ "$code" = "200" ] && break
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$url/streams" || true)
+  case "$code" in 200|401) break ;; esac
   sleep 1
 done
-echo "GET / -> $code"
-[ "$code" = "200" ] || { echo "FAIL: UI not served"; exit 1; }
-
-code=$(curl -s -o /dev/null -w '%{http_code}' "$url/streams" || true)
 echo "GET /streams -> $code"
 case "$code" in 200|401) ;; *) echo "FAIL: /streams answered $code"; exit 1 ;; esac
+
+if [ "${PARITY_NO_UI:-}" = "1" ]; then
+  echo "PARITY_NO_UI=1: UI check skipped (stage 6 not merged)"
+else
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$url/" || true)
+  echo "GET / -> $code"
+  [ "$code" = "200" ] || { echo "FAIL: UI not served"; exit 1; }
+fi
 echo "OK"

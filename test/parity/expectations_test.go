@@ -87,6 +87,8 @@ var codeTable = map[string]codeCase{
 		codes{200}, codes{404}, "1.4 codes"},
 	"delete_post_or_delete": {"POST and DELETE on .../delete (master has GET only: gin 404)",
 		codes{404}, codes{200}, "1.4 \"GET .../delete stays, POST and DELETE are added\""},
+	"post_without_json_ctype": {"POST on a management path without Content-Type: application/json (master has no POST delete: gin 404)",
+		codes{404}, codes{415}, "1.4.1 API protection (PR 627): 415, CSRF"},
 	"hls_no_segments": {"HLS playlist when no segments appear within 40 s (master: 200 empty)",
 		codes{200}, codes{503}, "1.4.1 HLS wait, otherwise 503"},
 }

@@ -25,6 +25,7 @@ A full run takes about 1–2 minutes; slow parts run in parallel.
 | `PARITY_REPO` | repository root used for the build, `web/`, `config.json` and examples (default `../..`) |
 | `PARITY_MEDIAMTX` | path to mediamtx; otherwise `mediamtx` in PATH, otherwise release v1.9.3 is downloaded to `$TMPDIR/rtsptoweb-parity-cache` (tests that need it are skipped if that fails) |
 | `PARITY_DOCKER=1` | also run item 14 (`docker.sh`) |
+| `PARITY_NO_UI=1` | skip item 13 and the UI parts of item 5 and #584 (while refactor stage 6 is not merged) |
 | `PARITY_LOGS=1` | print server logs for passing tests too |
 
 Running master mode against master itself:
@@ -70,6 +71,15 @@ while writing the tests against master ce4559e:
   token denials included) is the `{"status":0,"payload":"..."}` envelope with
   `Content-Type: application/json`. Refactor must block HLS-LL reloads both
   for the next part and for the next segment.
+- A management POST without `Content-Type: application/json` is 415 in
+  refactor (plan 1.4.1, PR 627), POST `.../delete` included; the tests send
+  the header and check the 415 separately.
+- `last_error` in `.../info` may be omitted while the channel has no error;
+  item 3 checks it on a channel whose source keeps failing.
+- On save a zero value inside a nested object (`token.enable: false`) may be
+  omitted; the file loads to the same config.
+- Until the documents (stage 11) land, refactor keeps master's
+  `docs/examples`; #584 falls back to it when `doc/examples` is missing.
 
 ## What is automated
 

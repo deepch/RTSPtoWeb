@@ -15,6 +15,18 @@ import (
 	"testing"
 )
 
+// noUI is set by PARITY_NO_UI=1 while the UI (refactor stage 6) is not
+// merged: item 13 and the UI parts of item 5 and #584 are skipped.
+var noUI = os.Getenv("PARITY_NO_UI") == "1"
+
+// skipWithoutUI skips a test that needs the UI pages.
+func skipWithoutUI(t *testing.T) {
+	t.Helper()
+	if noUI {
+		t.Skip("PARITY_NO_UI=1: UI (stage 6) not merged")
+	}
+}
+
 // oldPages are the page URLs of master (apiHTTPRouter.go).
 var oldPages = []string{
 	"/pages/stream/list",
@@ -216,6 +228,7 @@ func instantiate(ref string) string {
 // exist on the server (static parse of templates and scripts).
 func item13UI(t *testing.T) {
 	t.Parallel()
+	skipWithoutUI(t)
 	s, _ := liveServer(t)
 	corpus := uiCorpus(t, s)
 	refs := map[string]string{}
@@ -261,7 +274,12 @@ func issue584DemoCredentials(t *testing.T) {
 	cfg := newConfig(t)
 	cfg.AddStream("live", "live", map[string]map[string]any{"0": {"url": deadURL, "on_demand": true}})
 	s := startServer(t, cfg)
-	corpus := uiCorpus(t, s)
+	corpus := map[string]string{}
+	if noUI {
+		t.Log("PARITY_NO_UI=1: UI part skipped (stage 6 not merged)")
+	} else {
+		corpus = uiCorpus(t, s)
+	}
 	// vendor-free scripts only cover app code; also scan every same-origin
 	// script for the credential.
 	var inUI []string
@@ -274,6 +292,12 @@ func issue584DemoCredentials(t *testing.T) {
 		t.Errorf("demo:demo in UI = %v (%v), want %v (Table 11)", got, inUI, demoCredentialsInJS)
 	}
 	dir := filepath.Join(repoRoot, examplesDir)
+	if _, err := os.Stat(dir); err != nil && !isMaster() {
+		// doc/examples arrives with the documents (plan stage 11); until
+		// then refactor keeps master's docs/examples.
+		t.Logf("%s: %v; checking docs/examples", examplesDir, err)
+		dir = filepath.Join(repoRoot, "docs/examples")
+	}
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err

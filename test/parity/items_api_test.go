@@ -41,6 +41,10 @@ func item03API(t *testing.T) {
 	bad := expectCodes("bad_json")
 	delAlt := expectCodes("delete_post_or_delete")
 	delAltStatus := pick(-1, 1)
+	// A management POST without Content-Type: application/json is 415 in
+	// refactor (plan 1.4.1, CSRF protection); master has no POST delete.
+	noCType := expectCodes("post_without_json_ctype")
+	noCTypeStatus := pick(-1, 0)
 
 	payloadSuccess := func(t *testing.T, r Resp) {
 		if _, p, _ := r.Envelope(); p != "success" {
@@ -102,6 +106,9 @@ func item03API(t *testing.T) {
 				t.Errorf("channel info %s", r.Body)
 			}
 			for _, f := range infoNewFields {
+				if f == "last_error" {
+					continue // only while there is an error; see channel_info_last_error
+				}
 				if _, ok := m[f]; !ok {
 					t.Errorf("channel info lacks new field %q (Table 5): %s", f, r.Body)
 				}
@@ -124,7 +131,8 @@ func item03API(t *testing.T) {
 		}},
 		{"channel_delete", "GET", "/stream/a/channel/2/delete", nil, ok, 1, payloadSuccess},
 		{"channel_delete_again", "GET", "/stream/a/channel/2/delete", nil, missing, 0, errString},
-		{"channel_delete_post", "POST", "/stream/a/channel/1/delete", nil, delAlt, delAltStatus, nil},
+		{"channel_delete_post_no_ctype", "POST", "/stream/a/channel/1/delete", nil, noCType, noCTypeStatus, nil},
+		{"channel_delete_post", "POST", "/stream/a/channel/1/delete", "", delAlt, delAltStatus, nil},
 		{"channel_delete_method_delete", "DELETE", "/stream/a/channel/0/delete", nil, delAlt, delAltStatus, nil},
 		{"multi_add", "POST", "/streams/multi/control/add", map[string]any{"streams": map[string]any{"m1": onDemandStream("m1", "0"), "m2": onDemandStream("m2", "0")}}, ok, 1, multi(map[string]int{"m1": 1, "m2": 1})},
 		{"multi_add_partial", "POST", "/streams/multi/control/add", map[string]any{"streams": map[string]any{"m1": onDemandStream("m1", "0"), "m3": onDemandStream("m3", "0")}}, ok, 0, multi(map[string]int{"m1": 0, "m3": 1})},
@@ -134,7 +142,8 @@ func item03API(t *testing.T) {
 		{"multi_delete_empty", "POST", "/streams/multi/control/delete", []string{}, codes{400}, 0, nil},
 		{"stream_delete", "GET", "/stream/a/delete", nil, ok, 1, payloadSuccess},
 		{"stream_delete_again", "GET", "/stream/a/delete", nil, missing, 0, errString},
-		{"stream_delete_post", "POST", "/stream/m2/delete", nil, delAlt, delAltStatus, nil},
+		{"stream_delete_post_no_ctype", "POST", "/stream/m2/delete", nil, noCType, noCTypeStatus, nil},
+		{"stream_delete_post", "POST", "/stream/m2/delete", "", delAlt, delAltStatus, nil},
 		{"stream_delete_method_delete", "DELETE", "/stream/m3/delete", nil, delAlt, delAltStatus, nil},
 	}
 	for _, row := range rows {
@@ -167,6 +176,26 @@ func item03API(t *testing.T) {
 			}
 		})
 		_ = ok
+	}
+
+	// last_error (Table 5) is omitted while the channel is fine, so check it
+	// on a channel that keeps failing.
+	if !isMaster() {
+		t.Run("channel_info_last_error", func(t *testing.T) {
+			if r := s.API("POST", "/stream/e/add", map[string]any{"name": "e", "channels": map[string]any{"0": map[string]any{"url": deadURL, "on_demand": false}}}); r.Code != 200 {
+				t.Fatalf("add: %d %s", r.Code, r.Body)
+			}
+			var last Resp
+			if !eventually(15*time.Second, func() bool {
+				last = s.API("GET", "/stream/e/channel/0/info", nil)
+				_, p, _ := last.Envelope()
+				m, _ := p.(map[string]any)
+				e, _ := m["last_error"].(string)
+				return e != ""
+			}) {
+				t.Errorf("channel with a dead source has no last_error after 15 s (Table 5): %s", last.Body)
+			}
+		})
 	}
 
 	// the deleted streams must be gone after POST/DELETE delete in refactor
@@ -284,26 +313,10 @@ func item05BasicAuth(t *testing.T) {
 				t.Errorf("right password: %d", r.Code)
 			}
 			// UI
-			ui := s.Do("GET", "/", nil)
-			wantUI := pick(200, 200)
-			if httpAuth {
-				wantUI = 401
-			}
-			if ui.Code != wantUI {
-				t.Errorf("GET / without auth: %d, want %d", ui.Code, wantUI)
-			}
-			page := s.Do("GET", "/", nil, "Authorization", basicAuth("user", "pass"))
-			if page.Code != 200 {
-				t.Fatalf("GET / with auth: %d", page.Code)
-			}
-			m := staticRe.FindAllStringSubmatch(string(page.Body), -1)
-			if len(m) == 0 {
-				t.Fatalf("no /static/ asset referenced from /")
-			}
-			for _, x := range m[:min(3, len(m))] {
-				if r := s.Do("GET", x[1], nil); r.Code != 200 {
-					t.Errorf("GET %s without auth: %d, want 200", x[1], r.Code)
-				}
+			if noUI {
+				t.Log("PARITY_NO_UI=1: UI part skipped (stage 6 not merged)")
+			} else {
+				checkUIAuth(t, s, httpAuth)
 			}
 			// video stays public: not 401 on a missing stream
 			if r := s.Do("GET", "/stream/zz/channel/0/hls/live/index.m3u8", nil); r.Code == 401 {
@@ -343,8 +356,7 @@ func issue423Codec(t *testing.T) {
 	}
 	checkErrorEnvelope(t, "codec", r.Code, r.Header.Get("Content-Type"), r.Body)
 	v := url.Values{"data": {"eA=="}}
-	r = s.Do("POST", "/stream/dead/channel/0/webrtc", nil)
-	_ = v
+	r = s.Do("POST", "/stream/dead/channel/0/webrtc", []byte(v.Encode()), "Content-Type", "application/x-www-form-urlencoded")
 	if !want.has(r.Code) {
 		t.Errorf("webrtc: %d, want %v: %s", r.Code, want, r.Body)
 	}
@@ -354,4 +366,31 @@ func issue423Codec(t *testing.T) {
 		t.Errorf("hlsll init: %d, want %v: %s", r.Code, want, r.Body)
 	}
 	checkErrorEnvelope(t, "hlsll init", r.Code, r.Header.Get("Content-Type"), r.Body)
+}
+
+// checkUIAuth checks the UI part of item 5: http_auth closes the pages,
+// /static stays open.
+func checkUIAuth(t *testing.T, s *Server, httpAuth bool) {
+	t.Helper()
+	ui := s.Do("GET", "/", nil)
+	wantUI := pick(200, 200)
+	if httpAuth {
+		wantUI = 401
+	}
+	if ui.Code != wantUI {
+		t.Errorf("GET / without auth: %d, want %d", ui.Code, wantUI)
+	}
+	page := s.Do("GET", "/", nil, "Authorization", basicAuth("user", "pass"))
+	if page.Code != 200 {
+		t.Fatalf("GET / with auth: %d", page.Code)
+	}
+	m := staticRe.FindAllStringSubmatch(string(page.Body), -1)
+	if len(m) == 0 {
+		t.Fatalf("no /static/ asset referenced from /")
+	}
+	for _, x := range m[:min(3, len(m))] {
+		if r := s.Do("GET", x[1], nil); r.Code != 200 {
+			t.Errorf("GET %s without auth: %d, want 200", x[1], r.Code)
+		}
+	}
 }
