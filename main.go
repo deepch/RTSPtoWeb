@@ -73,6 +73,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	httpsSrv, acme, err := newHTTPSServer(cfg.Server, srv)
 	if err != nil {
 		cancel()
+		srv.Close()
 		reg.Wait()
 		return err
 	}
@@ -107,8 +108,9 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 }
 
 // shutdown stops the channels and the HTTP servers, then waits for the
-// recordings of save/mp4 to write their MP4 index. The channels stopping
-// ends the recordings; ctx bounds the whole shutdown.
+// recordings of save/mp4 to write their MP4 index and for the HLS sessions
+// to end. The channels stopping ends the recordings; ctx bounds the whole
+// shutdown.
 func shutdown(ctx context.Context, cancel context.CancelFunc, servers []*http.Server, srv *server.Server, reg *streams.Registry) error {
 	cancel()
 	var err error
@@ -119,11 +121,15 @@ func shutdown(ctx context.Context, cancel context.CancelFunc, servers []*http.Se
 	}
 	reg.Wait()
 	saved := make(chan struct{})
-	go func() { srv.Wait(); close(saved) }()
+	go func() {
+		srv.Close()
+		srv.Wait()
+		close(saved)
+	}()
 	select {
 	case <-saved:
 	case <-ctx.Done():
-		slog.Warn("shutdown: recordings still running, their MP4 files may be incomplete")
+		slog.Warn("shutdown: recordings or HLS sessions still running, MP4 files may be incomplete")
 	}
 	return err
 }
