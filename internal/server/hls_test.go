@@ -387,7 +387,7 @@ func TestHLSChannelStops(t *testing.T) {
 // refusal is 401/403 in the envelope.
 func TestHLSToken(t *testing.T) {
 	b := newTokenBackend(t)
-	e := newHLSEnv(t, strings.Replace(hlsCams, `{"streams"`, `{"server": {"token": {"enable": true, "backend": "`+b.URL+`"}}, "streams"`, 1))
+	e := newHLSEnv(t, strings.Replace(hlsCams, `{"streams"`, `{"server": {"token": {"enable": true, "cache_ttl": "0", "backend": "`+b.URL+`"}}, "streams"`, 1))
 	files := []string{"hls/live/index.m3u8", "hls/live/init.mp4", "hls/live/seg/0.m4s",
 		"hlsll/live/index.m3u8", "hlsll/live/init.mp4", "hlsll/live/seg/0.m4s", "hlsll/live/part/0.0.m4s"}
 	for _, f := range files {

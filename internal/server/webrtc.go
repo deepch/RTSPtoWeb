@@ -88,6 +88,7 @@ type codecViewer interface {
 func Forward(ctx context.Context, m Muxer, v Viewer, codecs []av.CodecData, timeout time.Duration) error {
 	defer v.Close()
 	defer m.Close()
+	codecs = limitTracks(codecs)
 
 	cv, _ := v.(codecViewer)
 	var gen uint64
@@ -109,6 +110,7 @@ func Forward(ctx context.Context, m Muxer, v Viewer, codecs []av.CodecData, time
 			if cv != nil {
 				if now, g := cv.Codecs(); g != gen && now != nil {
 					gen = g
+					now = limitTracks(now)
 					if err := updateCodecs(m, codecs, now); err != nil {
 						return err
 					}
@@ -116,7 +118,7 @@ func Forward(ctx context.Context, m Muxer, v Viewer, codecs []av.CodecData, time
 				}
 			}
 			// Unsupported tracks (AAC, MJPEG) are skipped here.
-			if int(pkt.Idx) < 0 || int(pkt.Idx) >= len(codecs) || !Supported(codecs[pkt.Idx]) {
+			if !counted(pkt) || int(pkt.Idx) >= len(codecs) || !Supported(codecs[pkt.Idx]) {
 				continue
 			}
 			if err := m.WritePacket(pkt); err != nil {
@@ -127,8 +129,10 @@ func Forward(ctx context.Context, m Muxer, v Viewer, codecs []av.CodecData, time
 }
 
 // updateCodecs hands new parameter sets to the muxer. A different track
-// layout cannot be changed on a live peer.
+// layout cannot be changed on a live peer. old and now are limited to
+// maxTracks, so the int8 index does not overflow.
 func updateCodecs(m Muxer, old, now []av.CodecData) error {
+	old, now = limitTracks(old), limitTracks(now)
 	if len(old) != len(now) {
 		return ErrCodecsChanged
 	}
@@ -231,6 +235,7 @@ func (s *Server) connect(ctx context.Context, ch *streams.Channel, offer64 strin
 		}
 		return "", err
 	}
+	codecs = limitChannelTracks(ch, codecs) // before the int8 track indexes of the muxer
 	if !hasTracks(codecs) {
 		return "", ErrNoTracks
 	}
