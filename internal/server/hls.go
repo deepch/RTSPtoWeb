@@ -109,8 +109,8 @@ func (s *Server) hlsRoutes() {
 		o.PlaylistPoll = time.Second
 	}
 	s.hls = hlsState{
-		plain: newSessions(context.Background(), o.HLS, s.opts.CodecTimeout, o.IdleTimeout, o.NoPacketTimeout),
-		ll:    newSessions(context.Background(), o.LL, s.opts.CodecTimeout, o.IdleTimeout, o.NoPacketTimeout),
+		plain: newSessions(o.HLS, s.opts.CodecTimeout, o.IdleTimeout, o.NoPacketTimeout),
+		ll:    newSessions(o.LL, s.opts.CodecTimeout, o.IdleTimeout, o.NoPacketTimeout),
 		opts:  o,
 	}
 	s.video("GET /stream/{uuid}/channel/{channel}/hls/live/{file...}", ProtoHLS, s.hlsMedia(s.hls.plain, min(hlsMinSegments, o.HLS.Segments)))
@@ -153,8 +153,9 @@ func (s *Server) hlsMedia(ss *sessions, minSegments int) http.HandlerFunc {
 // EXT-X-PRELOAD-HINT).
 var uriAttr = regexp.MustCompile(`URI="([^"]*)"`)
 
-// playlistToken adds ?token= of the request to every URI of a playlist
-// answer when the token backend is on. vdk writes relative URIs without
+// playlistToken adds token= of the request to every URI of a playlist
+// answer when the token backend is on, after "?" or, when the URI already
+// has a query, after "&". vdk writes relative URIs without
 // the query, and every file is behind the token, so a player would get
 // 401 on init.mp4, the segments and the parts.
 func (s *Server) playlistToken(rec *bufferedResponse, r *http.Request) {
@@ -162,17 +163,24 @@ func (s *Server) playlistToken(rec *bufferedResponse, r *http.Request) {
 	if !s.opts.Config.Server.Token.Enable || token == "" || rec.code != http.StatusOK {
 		return
 	}
-	q := "?token=" + url.QueryEscape(token)
+	q := "token=" + url.QueryEscape(token)
+	add := func(uri string) string {
+		if strings.Contains(uri, "?") {
+			return uri + "&" + q
+		}
+		return uri + "?" + q
+	}
 	lines := strings.Split(rec.body.String(), "\n")
 	for i, l := range lines {
 		switch {
 		case l == "":
 		case strings.HasPrefix(l, "#"):
 			lines[i] = uriAttr.ReplaceAllStringFunc(l, func(a string) string {
-				return strings.TrimSuffix(a, `"`) + q + `"`
+				uri := strings.TrimSuffix(strings.TrimPrefix(a, `URI="`), `"`)
+				return `URI="` + add(uri) + `"`
 			})
 		default:
-			lines[i] = l + q
+			lines[i] = add(l)
 		}
 	}
 	rec.body.Reset()
@@ -283,12 +291,18 @@ type session struct {
 	ready      chan struct{} // closed when muxer or err is set
 	lastAccess time.Time
 	running    bool
+
+	// gone is closed when the session leaves the map, which ends its
+	// watcher of the channel.
+	gone chan struct{}
 }
 
 // sessions holds the sessions by channel. A channel that is edited is a
 // new *streams.Channel, so it gets a new session.
 type sessions struct {
+	// ctx ends every session and watcher of the set; stop cancels it.
 	ctx    context.Context
+	cancel context.CancelFunc
 	opts   hls.Options
 	codec  time.Duration
 	idle   time.Duration
@@ -299,8 +313,18 @@ type sessions struct {
 	wg   sync.WaitGroup
 }
 
-func newSessions(ctx context.Context, opts hls.Options, codec, idle, silent time.Duration) *sessions {
-	return &sessions{ctx: ctx, opts: opts, codec: codec, idle: idle, silent: silent, byCh: map[*streams.Channel]*session{}}
+// remove drops s from the map if it is still the session of ch. Caller
+// holds ss.mu.
+func (ss *sessions) remove(ch *streams.Channel, s *session) {
+	if ss.byCh[ch] == s {
+		delete(ss.byCh, ch)
+		close(s.gone)
+	}
+}
+
+func newSessions(opts hls.Options, codec, idle, silent time.Duration) *sessions {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &sessions{ctx: ctx, cancel: cancel, opts: opts, codec: codec, idle: idle, silent: silent, byCh: map[*streams.Channel]*session{}}
 }
 
 // muxer returns the running muxer of the channel, starting the session if
@@ -309,21 +333,22 @@ func (ss *sessions) muxer(ctx context.Context, ch *streams.Channel) (*hls.Muxer,
 	ss.mu.Lock()
 	s, ok := ss.byCh[ch]
 	if !ok {
-		s = &session{name: ch.Stream() + "/" + ch.ID(), ch: ch, opts: ss.opts, codecTimeout: ss.codec, idle: ss.idle, silent: ss.silent}
+		s = &session{name: ch.Stream() + "/" + ch.ID(), ch: ch, opts: ss.opts, codecTimeout: ss.codec, idle: ss.idle, silent: ss.silent, gone: make(chan struct{})}
 		ss.byCh[ch] = s
 		// A failed session stays in the map for failCache; when its
 		// channel stops it is dropped, so a deleted channel is not kept.
+		// The watcher ends as well when the session leaves the map.
 		ss.wg.Add(1)
 		go func() {
 			defer ss.wg.Done()
 			select {
 			case <-ch.Done():
 			case <-ss.ctx.Done():
+			case <-s.gone:
+				return
 			}
 			ss.mu.Lock()
-			if ss.byCh[ch] == s {
-				delete(ss.byCh, ch)
-			}
+			ss.remove(ch, s)
 			ss.mu.Unlock()
 		}()
 	}
@@ -351,12 +376,10 @@ func (ss *sessions) muxer(ctx context.Context, ch *streams.Channel) (*hls.Muxer,
 			select {
 			case <-stopped:
 				// the channel is gone: forget it, failed or not
-				if ss.byCh[ch] == s {
-					delete(ss.byCh, ch)
-				}
+				ss.remove(ch, s)
 			default:
-				if !s.running && ss.byCh[ch] == s && s.err == nil {
-					delete(ss.byCh, ch)
+				if !s.running && s.err == nil {
+					ss.remove(ch, s)
 				}
 			}
 			s.mu.Unlock()
@@ -404,7 +427,18 @@ func (ss *sessions) count() int {
 	return n
 }
 
-func (ss *sessions) wait() { ss.wg.Wait() }
+// stop ends every session and watcher of the set and waits for them.
+func (ss *sessions) stop() {
+	ss.cancel()
+	ss.wg.Wait()
+}
+
+// Close stops the HLS and LL-HLS sessions and waits for their goroutines.
+// Call it after the HTTP server has shut down.
+func (s *Server) Close() {
+	s.hls.plain.stop()
+	s.hls.ll.stop()
+}
 
 // run feeds the channel into a muxer until the session is idle, the
 // channel fails or stops, or ctx ends. A codec change restarts the muxer.
@@ -447,6 +481,10 @@ func (s *session) idleFor() time.Duration {
 	return time.Since(s.lastAccess)
 }
 
+// testHookSubscribe, when set by a test, runs in feed between the wait
+// for the codecs and Subscribe.
+var testHookSubscribe func(*streams.Channel)
+
 func (s *session) feed(ctx context.Context) error {
 	cctx, cancel := context.WithTimeout(ctx, s.codecTimeout)
 	codecs, err := s.ch.Codecs(cctx)
@@ -455,19 +493,26 @@ func (s *session) feed(ctx context.Context) error {
 		s.fail(err)
 		return err
 	}
+	if testHookSubscribe != nil {
+		testHookSubscribe(s.ch)
+	}
+	v, err := s.ch.Subscribe()
+	if err != nil {
+		s.fail(err)
+		return err
+	}
+	defer v.Close()
+	// The codecs may have changed between Codecs and Subscribe: the
+	// muxer takes the codecs of the same generation it then watches.
+	now, gen := v.Codecs()
+	if now != nil {
+		codecs = now
+	}
 	m, err := hls.NewMuxer(codecs, s.opts)
 	if err != nil {
 		s.fail(err)
 		return err
 	}
-	v, err := s.ch.Subscribe()
-	if err != nil {
-		m.Close()
-		s.fail(err)
-		return err
-	}
-	defer v.Close()
-	_, gen := v.Codecs()
 	s.mu.Lock()
 	s.muxer = m
 	close(s.ready)

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -92,6 +93,19 @@ func (s *genSource) Codecs() []av.CodecData {
 	defer s.mu.Unlock()
 	return s.codecs
 }
+
+// setCodecs makes the camera send new codecs, as a camera that
+// reconnects with another SPS.
+func (s *genSource) setCodecs(c []av.CodecData) {
+	s.mu.Lock()
+	s.codecs = c
+	s.mu.Unlock()
+	select {
+	case s.signals <- relay.SignalCodecUpdate:
+	case <-s.done:
+	}
+}
+
 func (s *genSource) Packets() <-chan *av.Packet { return s.packets }
 func (s *genSource) Signals() <-chan int        { return s.signals }
 func (s *genSource) Close()                     { s.once.Do(func() { close(s.done) }) }
@@ -99,6 +113,7 @@ func (s *genSource) Close()                     { s.once.Do(func() { close(s.don
 type hlsEnv struct {
 	*testEnv
 	dials atomic.Int32
+	srcs  sync.Map // URL -> the *genSource dialed last for it
 }
 
 // newHLSEnv starts a registry whose cameras are genSources and a server
@@ -117,7 +132,9 @@ func newHLSEnv(t *testing.T, cfgJSON string, opts ...func(*Options)) *hlsEnv {
 			if strings.Contains(c.URL, "offline") {
 				return nil, errRefused
 			}
-			return newGenSource(t, !strings.Contains(c.URL, "nokey"), strings.Contains(c.URL, "switch")), nil
+			src := newGenSource(t, !strings.Contains(c.URL, "nokey"), strings.Contains(c.URL, "switch"))
+			e.srcs.Store(c.URL, src)
+			return src, nil
 		},
 		RetryDelay:    10 * time.Millisecond,
 		IdleTimeout:   200 * time.Millisecond,
@@ -144,8 +161,7 @@ func newHLSEnv(t *testing.T, cfgJSON string, opts ...func(*Options)) *hlsEnv {
 	t.Cleanup(func() {
 		cancel()
 		reg.Wait()
-		srv.hls.plain.wait()
-		srv.hls.ll.wait()
+		srv.Close()
 	})
 	e.testEnv = &testEnv{t: t, reg: reg, srv: srv}
 	return e
@@ -550,4 +566,129 @@ func TestHLSFailedSessionDropped(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "failed session of a deleted channel dropped", func() bool { return size() == 0 })
+}
+
+// TestHLSIdleCyclesNoLeak: a session that ends on idle leaves the map
+// together with its channel watcher, so idle cycles do not add
+// goroutines.
+func TestHLSIdleCyclesNoLeak(t *testing.T) {
+	e := newHLSEnv(t, hlsCams, func(o *Options) { o.HLS.IdleTimeout = 100 * time.Millisecond })
+	path := "/stream/cam/channel/0/hls/live/init.mp4"
+	cycle := func() {
+		if got := e.do("GET", path, ""); got.code != http.StatusOK {
+			t.Fatalf("%d %s", got.code, got.body)
+		}
+		waitFor(t, "idle session leaves the map", func() bool {
+			e.srv.hls.plain.mu.Lock()
+			defer e.srv.hls.plain.mu.Unlock()
+			return len(e.srv.hls.plain.byCh) == 0
+		})
+	}
+	settled := func() int {
+		time.Sleep(100 * time.Millisecond)
+		runtime.GC()
+		return runtime.NumGoroutine()
+	}
+	cycle()
+	before := settled()
+	const cycles = 10
+	for range cycles {
+		cycle()
+	}
+	if after := settled(); after > before+cycles/2 {
+		t.Errorf("goroutines grew from %d to %d after %d idle cycles", before, after, cycles)
+	}
+}
+
+// TestHLSCloseEndsSessions: Close returns while sessions run, failed
+// sessions are cached and the channels are still up, as at shutdown
+// before the registry stops.
+func TestHLSCloseEndsSessions(t *testing.T) {
+	e := newHLSEnv(t, hlsCams)
+	if got := e.do("GET", "/stream/cam/channel/0/hls/live/init.mp4", ""); got.code != http.StatusOK {
+		t.Fatalf("%d %s", got.code, got.body)
+	}
+	if got := e.do("GET", "/stream/cam/channel/0/hlsll/live/init.mp4", ""); got.code != http.StatusOK {
+		t.Fatalf("%d %s", got.code, got.body)
+	}
+	if got := e.do("GET", "/stream/down/channel/0/hls/live/init.mp4", ""); got.code == http.StatusOK {
+		t.Fatalf("offline camera: %d", got.code)
+	}
+	done := make(chan struct{})
+	go func() {
+		e.srv.Close()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return")
+	}
+	if n := e.srv.hls.plain.count() + e.srv.hls.ll.count(); n != 0 {
+		t.Errorf("%d sessions run after Close", n)
+	}
+}
+
+// TestPlaylistTokenQuery: the token joins a URI that already has a query
+// with "&".
+func TestPlaylistTokenQuery(t *testing.T) {
+	s := &Server{opts: Options{Config: &config.Config{}}}
+	s.opts.Config.Server.Token.Enable = true
+	rec := &bufferedResponse{header: http.Header{}, code: http.StatusOK}
+	rec.body.WriteString(strings.Join([]string{
+		"#EXTM3U",
+		`#EXT-X-MAP:URI="init.mp4"`,
+		`#EXT-X-PART:DURATION=0.2,URI="part0.m4s?v=1"`,
+		`#EXT-X-PRELOAD-HINT:TYPE=PART,URI="part1.m4s"`,
+		"#EXTINF:1.0,",
+		"seg0.m4s",
+		"seg1.m4s?_HLS_part=0",
+		"",
+	}, "\n"))
+	r := httptest.NewRequest("GET", "/x/index.m3u8?token="+url.QueryEscape("a&b"), nil)
+	s.playlistToken(rec, r)
+	want := strings.Join([]string{
+		"#EXTM3U",
+		`#EXT-X-MAP:URI="init.mp4?token=a%26b"`,
+		`#EXT-X-PART:DURATION=0.2,URI="part0.m4s?v=1&token=a%26b"`,
+		`#EXT-X-PRELOAD-HINT:TYPE=PART,URI="part1.m4s?token=a%26b"`,
+		"#EXTINF:1.0,",
+		"seg0.m4s?token=a%26b",
+		"seg1.m4s?_HLS_part=0&token=a%26b",
+		"",
+	}, "\n")
+	if got := rec.body.String(); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestHLSCodecsChangeBeforeSubscribe: codecs that change between the
+// wait for the codecs and Subscribe are those of the muxer.
+func TestHLSCodecsChangeBeforeSubscribe(t *testing.T) {
+	// registered first, so it runs after the sessions have stopped
+	t.Cleanup(func() { testHookSubscribe = nil })
+	e := newHLSEnv(t, hlsCams)
+	newCodec := h264CodecLevel(t, 0x28)
+	var once sync.Once
+	testHookSubscribe = func(ch *streams.Channel) {
+		once.Do(func() {
+			src, _ := e.srcs.Load("rtsp://cam/1")
+			src.(*genSource).setCodecs([]av.CodecData{newCodec})
+			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+				c, err := ch.Codecs(context.Background())
+				if err == nil && sameCodecs(c, []av.CodecData{newCodec}) {
+					return
+				}
+			}
+			t.Error("timeout: relay has the new codecs")
+		})
+	}
+	got := e.do("GET", "/stream/cam/channel/0/hls/live/init.mp4", "")
+	if got.code != http.StatusOK {
+		t.Fatalf("%d %s", got.code, got.body)
+	}
+	sps := newCodec.(h264parser.CodecData).SPS()
+	if !strings.Contains(got.body, string(sps)) {
+		t.Error("init.mp4 does not carry the SPS sent before Subscribe")
+	}
 }
