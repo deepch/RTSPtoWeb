@@ -307,7 +307,7 @@ func copyMP4(dst *mp4.Muxer, v packetViewer, done <-chan struct{}, codecs []av.C
 			}
 			gen = g // reconnected with the same SPS/PPS: go on
 		}
-		if int(pkt.Idx) >= len(idx) || codecs[pkt.Idx] == nil {
+		if pkt.Idx < 0 || int(pkt.Idx) >= len(idx) || codecs[pkt.Idx] == nil {
 			continue
 		}
 		video := codecs[pkt.Idx].Type().IsVideo()

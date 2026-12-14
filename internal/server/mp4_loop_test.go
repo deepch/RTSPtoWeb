@@ -245,6 +245,25 @@ func TestSaveMP4NilCodec(t *testing.T) {
 	}
 }
 
+// TestSaveMP4BadIndex: packets with an index outside the tracks, negative
+// or too large, are dropped instead of panicking.
+func TestSaveMP4BadIndex(t *testing.T) {
+	v := &mp4Viewer{ch: make(chan av.Packet), codecs: []av.CodecData{h264Codec(t)}}
+	done := make(chan struct{})
+	name, errc := record(t, v, done, time.Hour, time.Hour)
+	v.ch <- videoPkt(-1, 0, true)
+	v.ch <- videoPkt(1, 0, true)
+	for i := range 3 {
+		v.ch <- videoPkt(0, i, i == 0)
+	}
+	v.ch <- videoPkt(-128, 3, false)
+	close(done)
+	waitResult(t, errc, 3*time.Second)
+	if _, pkts := readMP4File(t, name); len(pkts) != 3 {
+		t.Errorf("%d frames, want 3", len(pkts))
+	}
+}
+
 // running is the number of recordings the server counts.
 func (s *Server) running() int {
 	s.rec.mu.Lock()
