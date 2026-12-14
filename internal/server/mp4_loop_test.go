@@ -82,12 +82,17 @@ func record(t *testing.T, v *mp4Viewer, done <-chan struct{}, dur, noVideo time.
 	}
 	codecs, gen := v.Codecs()
 	idx := make([]int8, len(codecs))
-	for i := range idx {
-		idx[i] = int8(i)
+	var keep []av.CodecData
+	for i, cd := range codecs {
+		idx[i] = -1
+		if cd != nil {
+			idx[i] = int8(len(keep))
+			keep = append(keep, cd)
+		}
 	}
 	errc := make(chan error, 1)
 	go func() {
-		err := writeMP4(f, v, done, codecs, codecs, gen, idx, dur, noVideo, nil)
+		_, err := writeMP4(f, v, done, codecs, keep, gen, idx, dur, noVideo, nil)
 		f.Close()
 		errc <- err
 	}()
@@ -215,6 +220,28 @@ func TestSaveMP4Reconnect(t *testing.T) {
 	// Frame 9 is dropped when the codecs changed before it was handled.
 	if _, pkts := readMP4File(t, name); len(pkts) != 9 && len(pkts) != 10 {
 		t.Errorf("%d frames, want 10 (or 9)", len(pkts))
+	}
+}
+
+// TestSaveMP4NilCodec: a nil element of the codecs is a track without
+// output; its packets are skipped instead of panicking.
+func TestSaveMP4NilCodec(t *testing.T) {
+	v := &mp4Viewer{ch: make(chan av.Packet), codecs: []av.CodecData{nil, h264Codec(t)}}
+	done := make(chan struct{})
+	name, errc := record(t, v, done, time.Hour, time.Hour)
+	v.ch <- videoPkt(0, 0, true) // the nil track
+	for i := range 3 {
+		v.ch <- videoPkt(1, i, i == 0)
+	}
+	v.ch <- videoPkt(0, 3, false)
+	close(done)
+	waitResult(t, errc, 3*time.Second)
+	codecs, pkts := readMP4File(t, name)
+	if len(codecs) != 1 || codecs[0].Type() != av.H264 {
+		t.Fatalf("codecs %v", codecs)
+	}
+	if len(pkts) != 3 {
+		t.Errorf("%d frames, want 3", len(pkts))
 	}
 }
 

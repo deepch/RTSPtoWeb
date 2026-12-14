@@ -42,6 +42,10 @@ var ErrTooManyRecordings = errors.New("too many recordings")
 // errShuttingDown is the 503 answer once the server is stopping.
 var errShuttingDown = errors.New("server is shutting down")
 
+// errNothingRecorded ends a recording that wrote no packet: the key frame
+// never came before the end (no video, codecs changed, channel stopped).
+var errNothingRecorded = errors.New("no key frame came, nothing recorded")
+
 const (
 	// saveNoVideo ends a recording that got no video packet for this long,
 	// as in master: a silent camera must not hold a file, a viewer and an
@@ -168,15 +172,9 @@ func (s *Server) recordMP4(c *streams.Channel, dur, noVideo time.Duration, start
 	}
 	codecs, gen := v.Codecs()
 
-	// Keep the tracks MP4 supports; idx maps source to output index.
-	idx := make([]int8, len(codecs))
-	var keep []av.CodecData
+	idx, keep := mp4Tracks(codecs)
 	for i, cd := range codecs {
-		idx[i] = -1
-		if mp4Track(cd.Type()) {
-			idx[i] = int8(len(keep))
-			keep = append(keep, cd)
-		} else {
+		if idx[i] < 0 && cd != nil {
 			slog.Info("save mp4: track dropped", "stream", c.Stream(), "channel", c.ID(), "track", i, "codec", cd.Type())
 		}
 	}
@@ -204,9 +202,18 @@ func (s *Server) recordMP4(c *streams.Channel, dur, noVideo time.Duration, start
 	if err != nil {
 		return "", err
 	}
-	err = writeMP4(f, v, c.Done(), codecs, keep, gen, idx, dur, noVideo, s.opts.BeforeMP4Trailer)
+	n, err := writeMP4(f, v, c.Done(), codecs, keep, gen, idx, dur, noVideo, s.opts.BeforeMP4Trailer)
 	if cerr := f.Close(); err == nil {
 		err = cerr
+	}
+	if err == nil && n == 0 {
+		// A file with a header only holds nothing to play: do not leave it.
+		if rerr := root.Remove(name); rerr != nil {
+			slog.Error("save mp4: remove empty file", "file", name, "err", rerr)
+		} else {
+			slog.Warn("save mp4: empty file removed", "file", name)
+		}
+		return "", errNothingRecorded
 	}
 	if err != nil {
 		// A file without its index does not play: do not leave it.
@@ -220,19 +227,36 @@ func (s *Server) recordMP4(c *streams.Channel, dur, noVideo time.Duration, start
 	return name, nil
 }
 
-// writeMP4 writes the header, the packets and the index to f.
-func writeMP4(f *os.File, v packetViewer, done <-chan struct{}, codecs, keep []av.CodecData, gen uint64, idx []int8, dur, noVideo time.Duration, beforeTrailer func()) error {
+// mp4Tracks keeps the tracks MP4 supports; idx maps source to output
+// index, -1 for a track without output. A nil element of codecs is a
+// track without output.
+func mp4Tracks(codecs []av.CodecData) (idx []int8, keep []av.CodecData) {
+	idx = make([]int8, len(codecs))
+	for i, cd := range codecs {
+		idx[i] = -1
+		if cd != nil && mp4Track(cd.Type()) {
+			idx[i] = int8(len(keep))
+			keep = append(keep, cd)
+		}
+	}
+	return idx, keep
+}
+
+// writeMP4 writes the header, the packets and the index to f and returns
+// the number of packets written.
+func writeMP4(f *os.File, v packetViewer, done <-chan struct{}, codecs, keep []av.CodecData, gen uint64, idx []int8, dur, noVideo time.Duration, beforeTrailer func()) (int, error) {
 	dst := mp4.NewMuxer(f)
 	if err := dst.WriteHeader(keep); err != nil {
-		return err
+		return 0, err
 	}
-	if err := copyMP4(dst, v, done, codecs, gen, idx, dur, noVideo); err != nil {
-		return err
+	n, err := copyMP4(dst, v, done, codecs, gen, idx, dur, noVideo)
+	if err != nil {
+		return n, err
 	}
 	if beforeTrailer != nil {
 		beforeTrailer()
 	}
-	return dst.WriteTrailer() // writes the moov index
+	return n, dst.WriteTrailer() // writes the moov index
 }
 
 // mp4Track reports whether format/mp4 writes a track of type t.
@@ -255,8 +279,9 @@ var _ packetViewer = (*relay.Viewer)(nil)
 // copyMP4 is the packet loop of rtsp-to-mp4 over a relay viewer. codecs
 // are the source tracks, idx maps them to the output tracks. It returns
 // nil when the recording is complete: dur reached, the channel stopped,
-// its codecs changed or no video came for noVideo.
-func copyMP4(dst *mp4.Muxer, v packetViewer, done <-chan struct{}, codecs []av.CodecData, gen uint64, idx []int8, dur, noVideo time.Duration) error {
+// its codecs changed or no video came for noVideo. n is the number of
+// packets written. A nil element of codecs is a track without output.
+func copyMP4(dst *mp4.Muxer, v packetViewer, done <-chan struct{}, codecs []av.CodecData, gen uint64, idx []int8, dur, noVideo time.Duration) (n int, err error) {
 	var started bool
 	var t0 time.Duration
 	// The duration also ends a recording whose source sends nothing.
@@ -269,20 +294,20 @@ func copyMP4(dst *mp4.Muxer, v packetViewer, done <-chan struct{}, codecs []av.C
 		select {
 		case pkt = <-v.Packets():
 		case <-limit.C:
-			return nil
+			return n, nil
 		case <-silent.C:
 			slog.Info("save mp4: no video, recording ended", "after", noVideo)
-			return nil
+			return n, nil
 		case <-done:
-			return nil
+			return n, nil
 		}
 		if now, g := v.Codecs(); g != gen {
 			if !sameCodecs(now, codecs) {
-				return nil // the camera reconnected with other codecs
+				return n, nil // the camera reconnected with other codecs
 			}
 			gen = g // reconnected with the same SPS/PPS: go on
 		}
-		if int(pkt.Idx) >= len(idx) {
+		if int(pkt.Idx) >= len(idx) || codecs[pkt.Idx] == nil {
 			continue
 		}
 		video := codecs[pkt.Idx].Type().IsVideo()
@@ -306,10 +331,11 @@ func copyMP4(dst *mp4.Muxer, v packetViewer, done <-chan struct{}, codecs []av.C
 			continue // audio from before the first key frame
 		}
 		if pkt.Time >= dur {
-			return nil
+			return n, nil
 		}
 		if err := dst.WritePacket(pkt); err != nil {
-			return err
+			return n, err
 		}
+		n++
 	}
 }

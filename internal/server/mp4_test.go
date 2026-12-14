@@ -3,9 +3,11 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -77,6 +79,9 @@ func newMP4Env(t *testing.T, cfgJSON string) (*testEnv, string) {
 			t.Error(err)
 		}
 		src := &liveSource{codecs: []av.CodecData{c}, packets: make(chan *av.Packet), signals: make(chan int), closed: make(chan struct{})}
+		if strings.HasPrefix(rc.URL, "fake://silent") {
+			return src, nil // codecs, but never a packet
+		}
 		go src.run()
 		return src, nil
 	}
@@ -267,5 +272,36 @@ func TestSaveMP4Token(t *testing.T) {
 	b.set(`{"status":"1"}`, 0)
 	if got := e.do("GET", "/stream/cam/channel/0/save/mp4/fragment/1s?token=x", ""); got.code != http.StatusOK {
 		t.Errorf("allowed: %d %s", got.code, got.body)
+	}
+}
+
+// TestMP4TracksNil: a nil element of the codecs is a track without output
+// instead of a panic.
+func TestMP4TracksNil(t *testing.T) {
+	h264, err := h264parser.NewCodecDataFromSPSAndPPS(testSPS, testPPS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx, keep := mp4Tracks([]av.CodecData{nil, h264, nil})
+	if !slices.Equal(idx, []int8{-1, 0, -1}) || len(keep) != 1 || keep[0].Type() != av.H264 {
+		t.Errorf("idx %v keep %v", idx, keep)
+	}
+}
+
+// TestSaveMP4NothingRecorded: when the key frame never comes, the file
+// with only a header is removed.
+func TestSaveMP4NothingRecorded(t *testing.T) {
+	e, dir := newMP4Env(t, `{"streams": {"cam": {"channels": {"0": {"url": "fake://silent"}}}}}`)
+	c, err := e.reg.Channel("cam", "0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := e.srv.recordMP4(c, time.Hour, 100*time.Millisecond, time.Now())
+	if !errors.Is(err, errNothingRecorded) || name != "" {
+		t.Fatalf("got %q %v, want %v", name, err, errNothingRecorded)
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "cam", "0", "*"))
+	if err != nil || len(files) != 0 {
+		t.Errorf("files left: %v %v", files, err)
 	}
 }
