@@ -2,8 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -23,8 +26,10 @@ import (
 
 // genSource is a camera that sends 25 fps of H.264, 4 times faster than
 // real time, with a key frame every 10 frames (400ms). With "nokey" in
-// the URL it never sends a key frame, so no segment is ever cut.
+// the URL it never sends a key frame, so no segment is ever cut; with
+// "switch" it changes its SPS every 30 frames (SignalCodecUpdate).
 type genSource struct {
+	mu      sync.Mutex
 	codecs  []av.CodecData
 	packets chan *av.Packet
 	signals chan int
@@ -32,16 +37,34 @@ type genSource struct {
 	once    sync.Once
 }
 
-func newGenSource(t *testing.T, keyFrames bool) *genSource {
-	c, err := h264parser.NewCodecDataFromSPSAndPPS(testSPS, testPPS)
+// h264CodecLevel returns the test SPS with another level_idc, so the codec
+// data differ without being invalid.
+func h264CodecLevel(t *testing.T, level byte) av.CodecData {
+	sps := append([]byte(nil), testSPS...)
+	sps[3] = level
+	c, err := h264parser.NewCodecDataFromSPSAndPPS(sps, testPPS)
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
 	}
-	s := &genSource{codecs: []av.CodecData{c}, packets: make(chan *av.Packet), signals: make(chan int), done: make(chan struct{})}
+	return c
+}
+
+func newGenSource(t *testing.T, keyFrames, switching bool) *genSource {
+	s := &genSource{codecs: []av.CodecData{h264CodecLevel(t, 0x1e)}, packets: make(chan *av.Packet), signals: make(chan int), done: make(chan struct{})}
 	go func() {
 		tick := time.NewTicker(10 * time.Millisecond)
 		defer tick.Stop()
 		for i := 0; ; i++ {
+			if switching && i > 0 && i%30 == 0 {
+				s.mu.Lock()
+				s.codecs = []av.CodecData{h264CodecLevel(t, byte(0x1e+i/30%2))}
+				s.mu.Unlock()
+				select {
+				case s.signals <- relay.SignalCodecUpdate:
+				case <-s.done:
+					return
+				}
+			}
 			key := keyFrames && i%10 == 0
 			nal := byte(0x41)
 			if key {
@@ -64,7 +87,11 @@ func newGenSource(t *testing.T, keyFrames bool) *genSource {
 	return s
 }
 
-func (s *genSource) Codecs() []av.CodecData     { return s.codecs }
+func (s *genSource) Codecs() []av.CodecData {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.codecs
+}
 func (s *genSource) Packets() <-chan *av.Packet { return s.packets }
 func (s *genSource) Signals() <-chan int        { return s.signals }
 func (s *genSource) Close()                     { s.once.Do(func() { close(s.done) }) }
@@ -90,7 +117,7 @@ func newHLSEnv(t *testing.T, cfgJSON string, opts ...func(*Options)) *hlsEnv {
 			if strings.Contains(c.URL, "offline") {
 				return nil, errRefused
 			}
-			return newGenSource(t, !strings.Contains(c.URL, "nokey")), nil
+			return newGenSource(t, !strings.Contains(c.URL, "nokey"), strings.Contains(c.URL, "switch")), nil
 		},
 		RetryDelay:    10 * time.Millisecond,
 		IdleTimeout:   200 * time.Millisecond,
@@ -128,7 +155,8 @@ const hlsCams = `{"streams": {
 	"cam": {"channels": {"0": {"url": "rtsp://cam/1"}}},
 	"lazy": {"channels": {"0": {"url": "rtsp://cam/2", "on_demand": true}}},
 	"down": {"channels": {"0": {"url": "rtsp://offline/1"}}},
-	"still": {"channels": {"0": {"url": "rtsp://nokey/1"}}}
+	"still": {"channels": {"0": {"url": "rtsp://nokey/1"}}},
+	"switch": {"channels": {"0": {"url": "rtsp://switch/1"}}}
 }}`
 
 var (
@@ -194,8 +222,8 @@ func TestHLSPlaylistTimeout(t *testing.T) {
 	}
 }
 
-// TestHLSErrors: unknown channels are 404 and an offline camera 502, in
-// the envelope.
+// TestHLSErrors: unknown channels are 404 and an offline camera 503
+// (relay.ErrNotReady), in the envelope.
 func TestHLSErrors(t *testing.T) {
 	e := newHLSEnv(t, hlsCams)
 	for _, path := range []string{
@@ -211,7 +239,7 @@ func TestHLSErrors(t *testing.T) {
 		}
 	}
 	got := e.do("GET", "/stream/down/channel/0/hls/live/index.m3u8", "")
-	if got.code != http.StatusBadGateway || !strings.Contains(got.body, "connection refused") {
+	if got.code != http.StatusServiceUnavailable || !strings.Contains(got.body, "connection refused") {
 		t.Errorf("offline camera: %d %s", got.code, got.body)
 	}
 	if got := e.do("GET", "/stream/cam/channel/0/hls/live/nothing.ts", ""); got.code != http.StatusNotFound {
@@ -367,4 +395,159 @@ func TestHLSToken(t *testing.T) {
 			t.Errorf("%s: backend got %+v", path, req)
 		}
 	}
+}
+
+// TestHLSStatusOf: 502 only for a camera that is connected but silent.
+func TestHLSStatusOf(t *testing.T) {
+	for err, code := range map[error]int{
+		relay.ErrNoPackets: http.StatusBadGateway,
+		fmt.Errorf("%w: %w", relay.ErrNotReady, errRefused): http.StatusServiceUnavailable,
+		streams.ErrStopped:  http.StatusServiceUnavailable,
+		hls.ErrNoVideo:      http.StatusUnsupportedMediaType,
+		errPlaylistNotReady: http.StatusServiceUnavailable,
+	} {
+		if got := hlsStatusOf(err); got != code {
+			t.Errorf("%v: %d, want %d", err, got, code)
+		}
+	}
+}
+
+// playlistURIs returns every URI of a playlist: the URI attributes and
+// the segment lines.
+func playlistURIs(body string) []string {
+	var out []string
+	for _, l := range strings.Split(body, "\n") {
+		switch {
+		case l == "":
+		case strings.HasPrefix(l, "#"):
+			for _, m := range uriAttr.FindAllStringSubmatch(l, -1) {
+				out = append(out, m[1])
+			}
+		default:
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// TestHLSTokenURIs: with the token on, a player that follows the URIs of
+// a playlist fetched with ?token= as they are gets every file; the
+// blocking LL-HLS reload is rewritten too.
+func TestHLSTokenURIs(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req tokenRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Token != "go od&=" {
+			w.Write([]byte(`{"status":"0"}`))
+			return
+		}
+		w.Write([]byte(`{"status":"1"}`))
+	}))
+	t.Cleanup(backend.Close)
+	e := newHLSEnv(t, strings.Replace(hlsCams, `{"streams"`, `{"server": {"token": {"enable": true, "backend": "`+backend.URL+`"}}, "streams"`, 1))
+	token := "?token=" + url.QueryEscape("go od&=")
+	pls := []string{
+		"/stream/cam/channel/0/hls/live/index.m3u8" + token,
+		"/stream/cam/channel/0/hlsll/live/index.m3u8" + token,
+	}
+	// a blocking reload of the next segment
+	got := e.do("GET", pls[1], "")
+	segs := segRe.FindAllStringSubmatch(got.body, -1)
+	if got.code != http.StatusOK || len(segs) == 0 {
+		t.Fatalf("LL playlist: %d %s", got.code, got.body)
+	}
+	last, _ := strconv.Atoi(segs[len(segs)-1][1])
+	pls = append(pls, fmt.Sprintf("/stream/cam/channel/0/hlsll/live/index.m3u8%s&_HLS_msn=%d", token, last+1))
+
+	for _, pl := range pls {
+		got := e.do("GET", pl, "")
+		if got.code != http.StatusOK {
+			t.Fatalf("%s: %d %s", pl, got.code, got.body)
+		}
+		base, _ := url.Parse("http://example.com" + pl)
+		uris := playlistURIs(got.body)
+		if len(uris) < 2 {
+			t.Fatalf("%s: uris %q", pl, uris)
+		}
+		for _, u := range uris {
+			ref, err := url.Parse(u)
+			if err != nil {
+				t.Fatalf("%s: %q: %v", pl, u, err)
+			}
+			abs := base.ResolveReference(ref)
+			if r := e.do("GET", abs.RequestURI(), ""); r.code != http.StatusOK {
+				t.Errorf("%s: %s: %d %s", pl, abs.RequestURI(), r.code, r.body)
+			}
+		}
+	}
+	// without the token the playlist itself is refused
+	if got := e.do("GET", "/stream/cam/channel/0/hls/live/init.mp4", ""); got.code != http.StatusUnauthorized {
+		t.Errorf("init.mp4 without token: %d", got.code)
+	}
+}
+
+// TestHLSCodecChange: while the camera changes its codecs the session
+// restarts with a new init segment, and parallel requests never meet a
+// missing muxer (that was a nil muxer and a panic, a 500).
+func TestHLSCodecChange(t *testing.T) {
+	e := newHLSEnv(t, hlsCams)
+	base := "/stream/switch/channel/0/hlsll/live/"
+	var (
+		mu    sync.Mutex
+		inits = map[string]bool{}
+		wg    sync.WaitGroup
+	)
+	stop := time.Now().Add(2 * time.Second)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			for time.Now().Before(stop) {
+				file := "init.mp4"
+				if i%2 == 1 {
+					file = "index.m3u8"
+				}
+				req := httptest.NewRequest("GET", base+file, nil)
+				w := httptest.NewRecorder()
+				e.srv.ServeHTTP(w, req)
+				switch w.Code {
+				case http.StatusOK:
+					if file == "init.mp4" {
+						mu.Lock()
+						inits[w.Body.String()] = true
+						mu.Unlock()
+					}
+				case http.StatusNotFound, http.StatusServiceUnavailable:
+					// a closed muxer of the previous codecs
+				default:
+					t.Errorf("%s: %d %s", file, w.Code, w.Body.String())
+					return
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	if len(inits) < 2 {
+		t.Errorf("%d different init segments, want a new one after the codec change", len(inits))
+	}
+}
+
+// TestHLSFailedSessionDropped: the kept error of a failed session does
+// not keep a deleted channel in the map.
+func TestHLSFailedSessionDropped(t *testing.T) {
+	e := newHLSEnv(t, hlsCams)
+	if got := e.do("GET", "/stream/down/channel/0/hls/live/init.mp4", ""); got.code == http.StatusOK {
+		t.Fatal("offline camera answered 200")
+	}
+	size := func() int {
+		e.srv.hls.plain.mu.Lock()
+		defer e.srv.hls.plain.mu.Unlock()
+		return len(e.srv.hls.plain.byCh)
+	}
+	if n := size(); n != 1 {
+		t.Fatalf("%d sessions kept, want the failed one", n)
+	}
+	if err := e.reg.DeleteStream("down"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "failed session of a deleted channel dropped", func() bool { return size() == 0 })
 }
