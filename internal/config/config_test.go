@@ -129,6 +129,33 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+// TestCheckStream: the checks Normalize runs at load, used by the API
+// before a change reaches the registry.
+func TestCheckStream(t *testing.T) {
+	c := &Config{}
+	if err := c.CheckStream("cam", Stream{Channels: map[string]Channel{"0": {URL: "rtsp://x"}}}); err != nil {
+		t.Errorf("valid stream: %v", err)
+	}
+	if err := c.CheckStream("cam", Stream{}); err != nil {
+		t.Errorf("stream without channels: %v", err)
+	}
+	err := c.CheckStream(" ", Stream{Channels: map[string]Channel{"1": {URL: "rtsp://x", MaxViewers: -1}, "0": {}}})
+	want := "config: stream with empty id\n" +
+		`config: stream " " channel "0" has no url` + "\n" +
+		`config: stream " " channel "1": max_viewers must not be negative`
+	if err == nil || err.Error() != want {
+		t.Errorf("CheckStream = %v, want\n%s", err, want)
+	}
+	if err := c.CheckChannel("cam", "0", Channel{URL: "  "}); err == nil {
+		t.Error("blank url accepted")
+	}
+	// channel_defaults count, as at load
+	d := &Config{ChannelDefaults: &Channel{URL: "rtsp://default"}}
+	if err := d.CheckChannel("cam", "0", Channel{}); err != nil {
+		t.Errorf("url from channel_defaults: %v", err)
+	}
+}
+
 // Authorization is off unless the config turns it on: no demo:demo
 // (issues #584, #362).
 func TestNoDefaultCredentials(t *testing.T) {

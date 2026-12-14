@@ -2,8 +2,9 @@
 //
 // main and run follow RTSPtoWebRTC main.go (github.com/deepch/RTSPtoWebRTC
 // 46e6452): flags, signals, run(ctx, args, stderr) and graceful shutdown.
-// The streams registry is built like the relay hub in RTSPtoWebRTC run;
-// the API and the players are wired in by the next stages.
+// The streams registry is built like the relay hub in RTSPtoWebRTC run, and
+// internal/server is its handler as there; the players and the UI are wired
+// in by the next stages.
 package main
 
 import (
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/deepch/RTSPtoWeb/internal/config"
+	"github.com/deepch/RTSPtoWeb/internal/server"
 	"github.com/deepch/RTSPtoWeb/internal/streams"
 )
 
@@ -32,7 +34,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stderr io.Writer) error {
-	cfg, _, err := loadConfig(args, stderr)
+	cfg, path, err := loadConfig(args, stderr)
 	if err != nil {
 		return err
 	}
@@ -42,12 +44,14 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	reg := streams.New(ctx, streams.Options{Defaults: cfg.ChannelDefaults})
 	for id, s := range cfg.Streams {
 		if err := reg.AddStream(id, s); err != nil {
+			cancel()
+			reg.Wait()
 			return err
 		}
 	}
 
-	mux := http.NewServeMux()
-	httpSrv := &http.Server{Addr: cfg.Server.HTTPPort, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	srv := server.New(reg, server.Options{Config: cfg, ConfigPath: path})
+	httpSrv := &http.Server{Addr: cfg.Server.HTTPPort, Handler: srv, ReadHeaderTimeout: 10 * time.Second}
 
 	errc := make(chan error, 1)
 	go func() { errc <- httpSrv.ListenAndServe() }()
