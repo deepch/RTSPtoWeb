@@ -4,6 +4,8 @@
 # cross-compile targets extended to the Docker platforms (386, arm v6/v7),
 # and a docker job that builds the image for all five platforms without
 # pushing it and runs the amd64 image with the save and cache volumes.
+# The image runs as UID/GID 65532; the docker job checks the ownership in
+# the image and the upgrade from volumes a root image created.
 name: Go
 
 on:
@@ -54,6 +56,7 @@ jobs:
         run: |
           docker build -t rtsptoweb .
           docker inspect -f '{{.Config.Env}} {{.Config.Volumes}}' rtsptoweb | tee /dev/stderr | grep -q 'XDG_CACHE_HOME=/cache.*/cache:'
+          [ "$(docker inspect -f '{{.Config.User}}' rtsptoweb | tee /dev/stderr)" = 65532:65532 ]
           docker run -d --name rtsptoweb -p 8083:8083 -v rtsptoweb-save:/app/save -v rtsptoweb-cache:/cache rtsptoweb
           for i in $(seq 20); do
             code=$(curl -s -o /dev/null -w '%{http_code}' localhost:8083/) && [ "$code" != 000 ] && break
@@ -62,3 +65,84 @@ jobs:
           docker logs rtsptoweb
           echo "HTTP $code"
           [ "$(docker inspect -f '{{.State.Running}}' rtsptoweb)" = true ] && [ "$code" != 000 ]
+      - name: Ownership in the image
+        run: |
+          docker create --name files rtsptoweb
+          docker export files | tar -tvf - --numeric-owner > files.txt
+          docker rm files
+          owner() { awk -v want="$1" '{n=$6; sub(/^\.\//, "", n); sub(/\/$/, "", n); if (n == want) print $2}' files.txt; }
+          for f in cache config config/config.json app/save; do
+            echo "$f $(owner $f)"; [ "$(owner $f)" = 65532/65532 ]
+          done
+          for f in app app/rtsptoweb; do
+            echo "$f $(owner $f)"; [ "$(owner $f)" = 0/0 ]
+          done
+      - name: Volumes created by this image are writable by 65532
+        # The image has no shell: a busybox sidecar with the image's user
+        # writes to the volumes the previous step's container created.
+        run: |
+          for v in rtsptoweb-save:/app/save rtsptoweb-cache:/cache; do
+            docker run --rm --user 65532:65532 -v $v busybox touch ${v#*:}/probe
+          done
+      - name: Upgrade from volumes a root image created
+        # Volumes of the master image (root, 0:0) are filled as root with
+        # busybox. A config save from the API is the write the application
+        # can be asked for; save/mp4 needs a live camera, so /app/save and
+        # /cache are probed with a busybox sidecar running as 65532:65532,
+        # the UID/GID of the image.
+        run: |
+          up() {
+            for i in $(seq 20); do curl -s -o /dev/null localhost:8084/ && return 0; sleep 1; done
+            docker logs "$1"; return 1
+          }
+          add() {
+            curl -s -o body.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+              -d '{"name":"probe","channels":{"0":{"url":"rtsp://10.0.0.1/probe","on_demand":true}}}' \
+              localhost:8084/stream/$1/add
+          }
+          probe() { docker run --rm --user 65532:65532 -v $1 busybox touch ${1#*:}/probe; }
+          old() {
+            docker run --rm -v $1-config:/config -v $1-save:/app/save -v $1-cache:/cache \
+              -v "$PWD/config.json:/src/config.json:ro" busybox sh -c \
+              'cp /src/config.json /config/ && touch /app/save/old /cache/old && chown -R 0:0 /config /app/save /cache'
+          }
+          volumes() { echo -v $1-config:/config -v $1-save:/app/save -v $1-cache:/cache; }
+
+          echo "::group::root-owned volumes: config is read, writes fail"
+          old old
+          docker run -d --name old -p 8084:8083 $(volumes old) rtsptoweb
+          up old
+          code=$(add a); cat body.json; echo " HTTP $code"
+          docker logs old 2>&1 | tee old.log
+          # bash -e ignores a failing ! command or the left side of &&,
+          # so each expectation is its own command.
+          [ "$code" = 500 ]
+          grep -q 'permission denied' old.log
+          if probe old-save:/app/save; then echo "old /app/save is writable"; exit 1; fi
+          if probe old-cache:/cache; then echo "old /cache is writable"; exit 1; fi
+          docker rm -f old
+          echo "::endgroup::"
+
+          echo "::group::documented fix: chown -R 65532:65532, then writes work"
+          for v in old-config:/config old-save:/app/save old-cache:/cache; do
+            docker run --rm -v $v busybox chown -R 65532:65532 ${v#*:}
+          done
+          docker run -d --name fixed -p 8084:8083 $(volumes old) rtsptoweb
+          up fixed
+          code=$(add b); cat body.json; echo " HTTP $code"
+          [ "$code" = 200 ]
+          docker run --rm -v old-config:/config busybox grep -q '"b"' /config/config.json
+          probe old-save:/app/save
+          probe old-cache:/cache
+          docker rm -f fixed
+          echo "::endgroup::"
+
+          echo "::group::escape hatch: --user 0 with root-owned volumes"
+          old root
+          docker run -d --name asroot --user 0 -p 8084:8083 $(volumes root) rtsptoweb
+          up asroot
+          code=$(add c); cat body.json; echo " HTTP $code"
+          [ "$code" = 200 ]
+          docker run --rm -v root-config:/config busybox grep -q '"c"' /config/config.json
+          docker rm -f asroot
+          echo "::endgroup::"

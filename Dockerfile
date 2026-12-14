@@ -12,6 +12,12 @@
 #   (os.UserCacheDir()/golang-autocert = /cache/golang-autocert) survives
 #   container recreation and Let's Encrypt is not asked for a new certificate
 #   each time; mount it, e.g. -v rtsptoweb-cache:/cache.
+# - the image runs as the distroless nonroot user, UID/GID 65532 (the same
+#   user is in /etc/passwd and /etc/group of the scratch image), not as root.
+#   /cache, /app/save, /config and /config/config.json belong to 65532:65532,
+#   so the volumes Docker creates from them and the config saved from the API
+#   are writable. Volumes created by an older image are owned by root; chown
+#   them to 65532:65532 or run with --user 0.
 
 ARG TARGETARCH
 ARG TARGETVARIANT
@@ -25,8 +31,16 @@ ARG TARGETOS TARGETARCH TARGETVARIANT
 RUN if [ "$TARGETARCH" = arm ]; then export GOARM="${TARGETVARIANT#v}"; fi; \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w" -o /rtsptoweb .
-# Empty /cache directory, copied into the final image on both bases.
-RUN mkdir -p /cache
+# Directories the application writes, owned by the nonroot user and copied
+# into the final image on both bases: /cache, /config with the default
+# config.json (Save writes a temporary file next to it and renames it), and
+# /app/save. Their contents are copied, so the directories themselves are
+# entries of the copy and get the ownership of --chown as well.
+COPY config.json /writable/root/config/config.json
+RUN mkdir -p /writable/root/cache /writable/app/save \
+    && chown -R 65532:65532 /writable \
+    && chmod 755 /writable/root/cache /writable/root/config /writable/app/save \
+    && chmod 644 /writable/root/config/config.json
 # Root file system of the scratch image for platforms without distroless.
 RUN test -d /usr/share/zoneinfo || { apt-get update && apt-get install -y --no-install-recommends tzdata; } \
     && mkdir -p /rootfs/etc/ssl/certs /rootfs/usr/share /rootfs/tmp /rootfs/home/nonroot /rootfs/root \
@@ -38,7 +52,7 @@ RUN test -d /usr/share/zoneinfo || { apt-get update && apt-get install -y --no-i
     && chmod 700 /rootfs/root /rootfs/home/nonroot \
     && chmod 1777 /rootfs/tmp
 
-FROM gcr.io/distroless/static-debian12 AS base-distroless
+FROM gcr.io/distroless/static-debian12:nonroot AS base-distroless
 
 FROM scratch AS base-scratch
 COPY --from=build /rootfs/ /
@@ -54,14 +68,18 @@ FROM base-scratch AS base-armv6
 FROM base-${TARGETARCH}${TARGETVARIANT}
 WORKDIR /app
 COPY --from=build /rtsptoweb /app/rtsptoweb
-COPY config.json /config/config.json
-# MP4 recordings are written to save/ under the working directory.
+# /cache and /config (with config.json), owned by 65532:65532; / stays root's.
+COPY --from=build --chown=65532:65532 /writable/root/ /
+# MP4 recordings are written to save/ under the working directory, owned
+# by 65532:65532; /app and the binary stay root's.
+COPY --from=build --chown=65532:65532 /writable/app/ /app/
 VOLUME /app/save
 # os.UserCacheDir() is $XDG_CACHE_HOME; autocert keeps certificates in
-# /cache/golang-autocert. The image runs as root, so /cache is writable.
-COPY --from=build /cache /cache
+# /cache/golang-autocert, writable by the nonroot user.
 ENV XDG_CACHE_HOME=/cache
 VOLUME /cache
+# distroless :nonroot sets this user already; scratch does not.
+USER 65532:65532
 # webrtc_port has no default (0, off) in RTSPtoWebRTC @ 46e6452 or in config.json,
 # so only HTTP is exposed; publish webrtc_port with -p N:N/udp -p N:N/tcp.
 EXPOSE 8083
