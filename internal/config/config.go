@@ -159,6 +159,9 @@ type Channel struct {
 	UDP bool
 	// MaxViewers limits the browsers watching at once; 0 is no limit.
 	MaxViewers int
+	// Push lists the RTMP servers the channel is published to (stage 9,
+	// see push.go). channel_defaults does not fill it.
+	Push []Push
 }
 
 // DefaultAddr is used when no listen address is configured.
@@ -249,12 +252,19 @@ func (c *Config) CheckChannel(streamID, id string, ch Channel) error {
 	if ch.MaxViewers < 0 {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q: max_viewers must not be negative", streamID, id))
 	}
+	for i, p := range ch.Push {
+		if err := p.Check(); err != nil {
+			errs = append(errs, fmt.Errorf("config: stream %q channel %q: push %d: %w", streamID, id, i, err))
+		}
+	}
 	return errors.Join(errs...)
 }
 
 // Effective returns ch with channel_defaults applied: a default fills an
 // empty string or zero number, a flag is on when the channel or the
-// defaults turn it on, and audio is on when either has "audio": true.
+// defaults turn it on, and audio is on when either has "audio": true. The
+// push targets are the channel's own: one stream key belongs to one
+// channel.
 //
 // This differs from master on purpose: there mergo let a set default
 // replace the channel's own value. Here name, url and max_viewers of the
