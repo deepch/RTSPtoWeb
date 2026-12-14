@@ -34,13 +34,12 @@ RUN if [ "$TARGETARCH" = arm ]; then export GOARM="${TARGETVARIANT#v}"; fi; \
 # Directories the application writes, owned by the nonroot user and copied
 # into the final image on both bases: /cache, /config with the default
 # config.json (Save writes a temporary file next to it and renames it), and
-# /app/save. Their contents are copied, so the directories themselves are
-# entries of the copy and get the ownership of --chown as well.
-COPY config.json /writable/root/config/config.json
-RUN mkdir -p /writable/root/cache /writable/app/save \
+# /app/save.
+COPY config.json /writable/config/config.json
+RUN mkdir -p /writable/cache /writable/save \
     && chown -R 65532:65532 /writable \
-    && chmod 755 /writable/root/cache /writable/root/config /writable/app/save \
-    && chmod 644 /writable/root/config/config.json
+    && chmod 755 /writable/cache /writable/config /writable/save \
+    && chmod 644 /writable/config/config.json
 # Root file system of the scratch image for platforms without distroless.
 RUN test -d /usr/share/zoneinfo || { apt-get update && apt-get install -y --no-install-recommends tzdata; } \
     && mkdir -p /rootfs/etc/ssl/certs /rootfs/usr/share /rootfs/tmp /rootfs/home/nonroot /rootfs/root \
@@ -68,14 +67,16 @@ FROM base-scratch AS base-armv6
 FROM base-${TARGETARCH}${TARGETVARIANT}
 WORKDIR /app
 COPY --from=build /rtsptoweb /app/rtsptoweb
-# /cache and /config (with config.json), owned by 65532:65532; / stays root's.
-COPY --from=build --chown=65532:65532 /writable/root/ /
-# MP4 recordings are written to save/ under the working directory, owned
-# by 65532:65532; /app and the binary stay root's.
-COPY --from=build --chown=65532:65532 /writable/app/ /app/
+# One COPY per directory: BuildKit gives the destination directory itself
+# the --chown ownership, so copying into / or /app would hand them to 65532.
+# /, /app and the binary stay root's.
+COPY --from=build --chown=65532:65532 /writable/config /config
+# MP4 recordings are written to save/ under the working directory.
+COPY --from=build --chown=65532:65532 /writable/save /app/save
 VOLUME /app/save
 # os.UserCacheDir() is $XDG_CACHE_HOME; autocert keeps certificates in
 # /cache/golang-autocert, writable by the nonroot user.
+COPY --from=build --chown=65532:65532 /writable/cache /cache
 ENV XDG_CACHE_HOME=/cache
 VOLUME /cache
 # distroless :nonroot sets this user already; scratch does not.
