@@ -2,7 +2,7 @@
 # Adapted for RTSPtoWeb: runs on the refactor branch, no end-to-end step yet,
 # cross-compile targets extended to the Docker platforms (386, arm v6/v7),
 # and a docker job that builds the image for all five platforms without
-# pushing it and runs the amd64 image with the save volume.
+# pushing it and runs the amd64 image with the save and cache volumes.
 name: Go
 
 on:
@@ -47,10 +47,11 @@ jobs:
           context: .
           platforms: linux/386,linux/amd64,linux/arm/v6,linux/arm/v7,linux/arm64/v8
           push: false
-      - name: Run the image with the save volume
+      - name: Run the image with the save and cache volumes
         run: |
           docker build -t rtsptoweb .
-          docker run -d --name rtsptoweb -p 8083:8083 -v rtsptoweb-save:/app/save rtsptoweb
+          docker inspect -f '{{.Config.Env}} {{.Config.Volumes}}' rtsptoweb | tee /dev/stderr | grep -q 'XDG_CACHE_HOME=/cache.*/cache:'
+          docker run -d --name rtsptoweb -p 8083:8083 -v rtsptoweb-save:/app/save -v rtsptoweb-cache:/cache rtsptoweb
           for i in $(seq 20); do
             code=$(curl -s -o /dev/null -w '%{http_code}' localhost:8083/) && [ "$code" != 000 ] && break
             sleep 1
