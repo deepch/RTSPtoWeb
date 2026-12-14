@@ -4,7 +4,9 @@
 // 46e6452): flags, signals, run(ctx, args, stderr) and graceful shutdown.
 // The streams registry is built like the relay hub in RTSPtoWebRTC run, and
 // internal/server is its handler as there; the players and the UI are wired
-// in by the next stages.
+// in by the next stages. https.go adds the HTTPS listener of master next to
+// the HTTP one, and the port 80 listener of https_auto_tls; all are shut
+// down together.
 package main
 
 import (
@@ -51,24 +53,43 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 
 	srv := server.New(reg, server.Options{Config: cfg, ConfigPath: path})
-	httpSrv := &http.Server{Addr: cfg.Server.HTTPPort, Handler: srv, ReadHeaderTimeout: 10 * time.Second}
-
-	errc := make(chan error, 1)
-	go func() { errc <- httpSrv.ListenAndServe() }()
-	slog.Info("listening", "addr", cfg.Server.HTTPPort, "streams", len(cfg.Streams))
-
-	select {
-	case err := <-errc:
+	httpSrv := &http.Server{Addr: cfg.Server.HTTPPort, Handler: srv, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: idleTimeout}
+	httpsSrv, acme, err := newHTTPSServer(cfg.Server, srv)
+	if err != nil {
 		cancel()
 		reg.Wait()
 		return err
-	case <-ctx.Done():
 	}
-	slog.Info("shutting down")
+	servers := []*http.Server{httpSrv}
+	if acme != nil {
+		if s := acmeHTTP(acme, httpSrv, httpsRedirect(cfg.Server.HTTPSAutoTLSName, httpsSrv.Addr)); s != nil {
+			servers = append(servers, s)
+		}
+	}
+
+	errc := make(chan error, 2)
+	go func() { errc <- httpSrv.ListenAndServe() }()
+	slog.Info("listening", "addr", cfg.Server.HTTPPort, "streams", len(cfg.Streams))
+	if httpsSrv != nil {
+		go func() { errc <- httpsSrv.ListenAndServeTLS("", "") }()
+		slog.Info("listening https", "addr", httpsSrv.Addr, "auto_tls", cfg.Server.HTTPSAutoTLS)
+		servers = append(servers, httpsSrv)
+	}
+
+	select {
+	case err = <-errc:
+		// One listener failed; the others are shut down below.
+	case <-ctx.Done():
+		slog.Info("shutting down")
+	}
 	cancel()
 	shutdownCtx, done := context.WithTimeout(context.Background(), 5*time.Second)
 	defer done()
-	err = httpSrv.Shutdown(shutdownCtx)
+	for _, s := range servers {
+		if serr := s.Shutdown(shutdownCtx); err == nil {
+			err = serr
+		}
+	}
 	reg.Wait()
 	return err
 }
