@@ -437,8 +437,12 @@ func (ss *sessions) count() int {
 }
 
 // stop ends every session and watcher of the set and waits for them.
+// cancel runs under mu, where muxer checks ctx before wg.Add, so no Add
+// can follow the Wait.
 func (ss *sessions) stop() {
+	ss.mu.Lock()
 	ss.cancel()
+	ss.mu.Unlock()
 	ss.wg.Wait()
 }
 
