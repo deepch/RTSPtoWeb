@@ -65,8 +65,10 @@ FROM base-scratch AS base-386
 FROM base-scratch AS base-armv6
 
 FROM base-${TARGETARCH}${TARGETVARIANT}
-WORKDIR /app
+# The binary before WORKDIR: the :nonroot base already sets USER 65532,
+# and WORKDIR would create /app owned by that user; COPY creates it as root's.
 COPY --from=build /rtsptoweb /app/rtsptoweb
+WORKDIR /app
 # One COPY per directory: BuildKit gives the destination directory itself
 # the --chown ownership, so copying into / or /app would hand them to 65532.
 # /, /app and the binary stay root's.
