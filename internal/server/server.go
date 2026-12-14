@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/deepch/RTSPtoWeb/internal/config"
+	"github.com/deepch/RTSPtoWeb/internal/push"
 	"github.com/deepch/RTSPtoWeb/internal/streams"
 )
 
@@ -46,6 +47,9 @@ type Options struct {
 	BeforeMP4Trailer func()
 	// HLS configures HLS and LL-HLS (hls.go).
 	HLS HLSOptions
+	// Push reports the state of the RTMP push targets (api_push.go); nil
+	// lists them as connecting.
+	Push *push.Manager
 }
 
 // Server serves HTTP. Create it with New.
@@ -125,6 +129,7 @@ func (s *Server) routes() {
 	s.video("GET /stream/{uuid}/channel/{channel}/save/mp4/fragment/{duration}", ProtoSave, s.saveMP4)
 	s.hlsRoutes()
 	s.mseRoutes()
+	s.pushRoutes()
 
 	// Anything else is an error in the envelope as well.
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
