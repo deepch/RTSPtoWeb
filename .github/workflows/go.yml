@@ -1,5 +1,6 @@
 # Source: github.com/deepch/RTSPtoWebRTC .github/workflows/go.yml @ 46e6452
-# Adapted for RTSPtoWeb: runs on the refactor branch, no end-to-end step yet,
+# Adapted for RTSPtoWeb: runs on the refactor branch, the end-to-end tests
+# in a separate step with the race detector and without -short,
 # cross-compile targets extended to the Docker platforms (386, arm v6/v7),
 # and a docker job that builds the image for all five platforms without
 # pushing it and runs the amd64 image with the save and cache volumes.
@@ -28,6 +29,8 @@ jobs:
         run: go vet ./...
       - name: Unit tests with the race detector
         run: go test -race -short ./...
+      - name: End-to-end tests
+        run: go test -race -run EndToEnd -count=1 ./internal/server/
       - name: Cross-compile
         run: |
           for target in linux/386 linux/amd64 linux/arm/6 linux/arm/7 linux/arm64 windows/amd64 windows/386 darwin/arm64; do

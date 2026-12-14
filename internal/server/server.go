@@ -37,6 +37,8 @@ type Options struct {
 	// TokenTimeout limits the call to the token backend, 1s by default as
 	// in master.
 	TokenTimeout time.Duration
+	// WebRTC configures the WebRTC players (webrtc.go).
+	WebRTC WebRTCOptions
 }
 
 // Server serves HTTP. Create it with New.
@@ -46,6 +48,7 @@ type Server struct {
 	mux     *http.ServeMux
 	handler http.Handler
 	token   *http.Client
+	viewers viewerCount // WebRTC and MSE viewers per channel, for max_viewers
 
 	// mu orders the changes and their saves, so config.json always holds
 	// the last change.
@@ -104,6 +107,8 @@ func (s *Server) routes() {
 	s.api("GET /stream/{uuid}/channel/{channel}/codec", s.channelCodec)
 	s.api("GET /stream/{uuid}/channel/{channel}/reload", s.channelReload)
 	s.api("GET /stream/{uuid}/channel/{channel}/info", s.channelInfo)
+
+	s.video("POST /stream/{uuid}/channel/{channel}/webrtc", ProtoWebRTC, s.streamWebRTC)
 
 	// Anything else is an error in the envelope as well.
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

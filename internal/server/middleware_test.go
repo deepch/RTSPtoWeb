@@ -129,19 +129,31 @@ func TestToken(t *testing.T) {
 		ProtoWebRTC: "/stream/cam/channel/1/webrtc",
 		ProtoSave:   "/stream/cam/channel/1/save/mp4/fragment/10",
 	}
-	for proto, pattern := range routes {
-		e.srv.video(pattern, proto, fakeHandler)
-	}
 	method := func(proto string) string {
 		if proto == ProtoWebRTC {
 			return "POST"
 		}
 		return "GET"
 	}
+	// A route the server already has (a player of stage 4) is tested as
+	// it is: past the token it answers for the missing stream itself.
+	real := map[string]bool{}
+	for proto, pattern := range routes {
+		if _, p := e.srv.mux.Handler(httptest.NewRequest(method(proto), paths[proto], nil)); p == pattern {
+			real[proto] = true
+			continue
+		}
+		e.srv.video(pattern, proto, fakeHandler)
+	}
 
 	for proto, path := range paths {
 		got := e.do(method(proto), path+"?token=abc", "", "X-Forwarded-For", "203.0.113.7, 10.0.0.1")
-		if got.code != http.StatusOK || got.body != "reached" {
+		switch {
+		case real[proto]:
+			if got.code == http.StatusUnauthorized || got.code == http.StatusForbidden {
+				t.Errorf("%s allowed: %d %s", proto, got.code, got.body)
+			}
+		case got.code != http.StatusOK || got.body != "reached":
 			t.Errorf("%s allowed: %d %s", proto, got.code, got.body)
 		}
 		req, ctype, _ := b.last()
