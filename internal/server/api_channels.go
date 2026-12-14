@@ -89,6 +89,9 @@ func (s *Server) channelEdit(w http.ResponseWriter, r *http.Request) {
 			return badRequest{err}
 		}
 		ch.URL = url
+		if err := keepONVIF(&ch, old); err != nil {
+			return badRequest{err}
+		}
 		if err := s.checkChannel(id, n, ch); err != nil {
 			return err
 		}

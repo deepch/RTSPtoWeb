@@ -46,6 +46,8 @@ type Options struct {
 	BeforeMP4Trailer func()
 	// HLS configures HLS and LL-HLS (hls.go).
 	HLS HLSOptions
+	// ONVIF configures discovery, profiles and posters (onvif.go).
+	ONVIF ONVIFOptions
 }
 
 // Server serves HTTP. Create it with New.
@@ -63,6 +65,8 @@ type Server struct {
 	mu sync.Mutex
 
 	rec recordings // of save/mp4
+
+	onvif onvifState
 }
 
 // New builds the handler over the registry.
@@ -125,6 +129,7 @@ func (s *Server) routes() {
 	s.video("GET /stream/{uuid}/channel/{channel}/save/mp4/fragment/{duration}", ProtoSave, s.saveMP4)
 	s.hlsRoutes()
 	s.mseRoutes()
+	s.onvifRoutes()
 
 	// Anything else is an error in the envelope as well.
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
