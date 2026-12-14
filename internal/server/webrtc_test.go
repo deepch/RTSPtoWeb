@@ -5,12 +5,15 @@ package server
 // moved to the channel route of master.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -376,8 +379,12 @@ func TestWebRTCRejectsBadOffer(t *testing.T) {
 		}
 	})
 	w := e.post("/stream/cam/channel/0/webrtc", url.Values{"data": {"bad"}})
-	if w.Code != 400 || !strings.Contains(w.Body.String(), "ice-ufrag") {
-		t.Fatalf("bad offer: %d %s", w.Code, w.Body)
+	got := response{code: w.Code, header: w.Header(), body: w.Body.String()}
+	if st, p := envelope(t, got); got.code != 400 || st != 0 || p != "bad SDP offer" {
+		t.Fatalf("bad offer: %d %s", got.code, got.body)
+	}
+	if strings.Contains(got.body, "ice-ufrag") {
+		t.Fatalf("pion error in the answer: %s", got.body)
 	}
 	if n := e.channel(t, "cam", "0").Status().Viewers; n != 0 {
 		t.Fatal("viewer leaked after a failed offer")
@@ -462,5 +469,61 @@ func TestWebRTCToken(t *testing.T) {
 	w = e.post("/stream/cam/channel/0/webrtc?token=abc", url.Values{"data": {"b2ZmZXI="}})
 	if body, _ := io.ReadAll(w.Body); w.Code != 200 || string(body) != "answer:b2ZmZXI=" {
 		t.Fatalf("allowed: %d %s", w.Code, body)
+	}
+}
+
+// TestWebRTCBodyLimit: the offer is read from an urlencoded or a multipart
+// form (FormData); a body over 64 KB is refused before it fills memory, and
+// a multipart upload leaves no temporary files.
+func TestWebRTCBodyLimit(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	e := newMediaEnv(t, camConfig, map[string]*mediaSource{"rtsp://cam": newMediaSource(h264(t))})
+	const target = "/stream/cam/channel/0/webrtc"
+
+	multipartBody := func(fields map[string]string, file []byte) (*bytes.Buffer, string) {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		for k, v := range fields {
+			mw.WriteField(k, v)
+		}
+		if file != nil {
+			fw, _ := mw.CreateFormFile("upload", "big.bin")
+			fw.Write(file)
+		}
+		mw.Close()
+		return &buf, mw.FormDataContentType()
+	}
+	send := func(body io.Reader, ctype string) response {
+		r := httptest.NewRequest("POST", target, body)
+		r.Header.Set("Content-Type", ctype)
+		w := httptest.NewRecorder()
+		e.srv.ServeHTTP(w, r)
+		return response{code: w.Code, header: w.Header(), body: w.Body.String()}
+	}
+
+	// FormData of the master UI is accepted.
+	body, ctype := multipartBody(map[string]string{"data": "b2ZmZXI="}, nil)
+	if got := send(body, ctype); got.code != 200 || got.body != "answer:b2ZmZXI=" {
+		t.Fatalf("multipart offer: %d %s", got.code, got.body)
+	}
+	<-e.muxers
+
+	big := bytes.Repeat([]byte("x"), 1<<20)
+	body, ctype = multipartBody(map[string]string{"data": "b2ZmZXI="}, big)
+	if got := send(body, ctype); got.code != http.StatusRequestEntityTooLarge && got.code != http.StatusBadRequest {
+		t.Fatalf("large multipart: %d %s", got.code, got.body)
+	}
+	form := url.Values{"data": {"b2ZmZXI="}, "pad": {string(big)}}.Encode()
+	if got := send(strings.NewReader(form), "application/x-www-form-urlencoded"); got.code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("large urlencoded: %d %s", got.code, got.body)
+	}
+	if files, _ := os.ReadDir(tmp); len(files) != 0 {
+		t.Fatalf("temporary files left: %v", files)
+	}
+	select {
+	case <-e.muxers:
+		t.Fatal("a muxer was created for a refused body")
+	default:
 	}
 }

@@ -172,13 +172,47 @@ func (s *Server) streamWebRTC(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	answer, err := s.connect(r.Context(), ch, r.PostFormValue("data"))
+	offer, err := readOffer(w, r)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	answer, err := s.connect(r.Context(), ch, offer)
 	if err != nil {
 		webrtcFail(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Write([]byte(answer))
+}
+
+// maxOfferBody limits the body of a WebRTC offer; an SDP offer is a few KB.
+const maxOfferBody = 64 << 10
+
+// readOffer reads the form field "data" from an urlencoded or multipart
+// body (the master UI may send FormData). The body is limited to
+// maxOfferBody, so a large upload neither fills memory nor spills to
+// temporary files: over the limit is a 413, a broken form a 400.
+func readOffer(w http.ResponseWriter, r *http.Request) (string, error) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxOfferBody)
+	// ParseForm reads an urlencoded body; ParseMultipartForm a multipart
+	// one, keeping its parts in memory up to the same limit.
+	err := r.ParseForm()
+	if err == nil {
+		err = r.ParseMultipartForm(maxOfferBody)
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	var tooBig *http.MaxBytesError
+	switch {
+	case err == nil, errors.Is(err, http.ErrNotMultipart):
+	case errors.As(err, &tooBig):
+		return "", err
+	default:
+		return "", badRequest{err}
+	}
+	return r.PostFormValue("data"), nil
 }
 
 // webrtcFail answers the errors of connect in the envelope: the codes of
@@ -239,7 +273,9 @@ func (s *Server) connect(ctx context.Context, ch *streams.Channel, offer64 strin
 	if err != nil {
 		m.Close()
 		s.release(ch)
-		return "", badRequest{errors.Join(errBadOffer, err)}
+		// The pion error goes to the log only.
+		slog.Info("webrtc: bad SDP offer", "channel", ch.Stream()+"/"+ch.ID(), "err", err)
+		return "", badRequest{errBadOffer}
 	}
 	go func() {
 		defer s.release(ch)
