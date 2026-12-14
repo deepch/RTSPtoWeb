@@ -98,15 +98,33 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	case <-ctx.Done():
 		slog.Info("shutting down")
 	}
-	cancel()
 	shutdownCtx, done := context.WithTimeout(context.Background(), 5*time.Second)
 	defer done()
+	if serr := shutdown(shutdownCtx, cancel, servers, srv, reg); err == nil {
+		err = serr
+	}
+	return err
+}
+
+// shutdown stops the channels and the HTTP servers, then waits for the
+// recordings of save/mp4 to write their MP4 index. The channels stopping
+// ends the recordings; ctx bounds the whole shutdown.
+func shutdown(ctx context.Context, cancel context.CancelFunc, servers []*http.Server, srv *server.Server, reg *streams.Registry) error {
+	cancel()
+	var err error
 	for _, s := range servers {
-		if serr := s.Shutdown(shutdownCtx); err == nil {
+		if serr := s.Shutdown(ctx); err == nil {
 			err = serr
 		}
 	}
 	reg.Wait()
+	saved := make(chan struct{})
+	go func() { srv.Wait(); close(saved) }()
+	select {
+	case <-saved:
+	case <-ctx.Done():
+		slog.Warn("shutdown: recordings still running, their MP4 files may be incomplete")
+	}
 	return err
 }
 
