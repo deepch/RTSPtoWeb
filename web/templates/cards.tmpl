@@ -1,0 +1,50 @@
+{{ if .streams }}
+<div id="stream-grid" class="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+  {{ range $key, $value := .streams }}
+  <figure id="stream-{{ $key }}" data-uuid="{{ $key }}" class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+    {{ $preview := "" }}
+    {{ range $k, $v := $value.Channels }}{{ if or (eq $preview "") (eq $k "1") }}{{ $preview = $k }}{{ end }}{{ end }}
+    <div class="relative aspect-video bg-slate-950">
+      {{ if $preview }}
+      <iframe src="/pages/player/mse/{{ $key }}/{{ $preview }}?embed=1" title="{{ if $value.Name }}{{ $value.Name }}{{ else }}{{ $key }}{{ end }}" loading="lazy"
+              allow="autoplay; fullscreen; picture-in-picture" allowfullscreen
+              class="absolute inset-0 size-full bg-slate-950" style="border:0"></iframe>
+      {{ else }}
+      <div class="absolute inset-0 grid place-items-center text-white">
+        <svg viewBox="0 0 24 24" class="size-10 text-white/80" fill="currentColor"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.9l10.8-6.9a1 1 0 0 0 0-1.7L9.5 4.2A1 1 0 0 0 8 5.1Z"/></svg>
+      </div>
+      {{ end }}
+      <span class="pointer-events-none absolute bottom-2 left-2 z-10 inline-flex items-center gap-1.5 rounded-md bg-white/90 px-2 py-1 text-xs font-semibold text-slate-900">{{ len $value.Channels }} ch</span>
+    </div>
+    <figcaption class="flex flex-col gap-2 px-4 py-3 text-sm">
+      <div class="flex items-center justify-between gap-3">
+        <span class="truncate font-medium">{{ $value.Name }}</span>
+        <span data-actions class="flex shrink-0 items-center gap-3 text-xs">
+          <a href="/pages/stream/edit/{{ $key }}" class="text-slate-500 hover:text-slate-900">Edit</a>
+          <button type="button" data-ask-delete class="text-red-600 hover:text-red-700">Delete</button>
+        </span>
+        <span data-confirm class="hidden shrink-0 items-center gap-2 text-xs">
+          <span class="text-slate-500">Delete {{ $value.Name }}?</span>
+          <button type="button" data-confirm-delete class="font-medium text-red-600">Delete</button>
+          <button type="button" data-cancel-delete class="text-slate-500 hover:text-slate-900">Cancel</button>
+        </span>
+      </div>
+      <div class="flex flex-wrap gap-2 text-xs">
+        {{ range $k, $v := $value.Channels }}
+        <span class="inline-flex items-center gap-1.5 rounded-md bg-slate-100 px-2 py-1 font-medium text-slate-600">
+          <span>ch {{ $k }}</span>
+          <a href="/pages/player/hls/{{ $key }}/{{ $k }}" class="text-slate-500 hover:text-slate-900">HLS</a>
+          <a href="/pages/player/mse/{{ $key }}/{{ $k }}" class="text-slate-500 hover:text-slate-900">MSE</a>
+          <a href="/pages/player/webrtc/{{ $key }}/{{ $k }}" class="text-slate-500 hover:text-slate-900">WebRTC</a>
+          <a href="/pages/player/all/{{ $key }}/{{ $k }}" class="text-slate-500 hover:text-slate-900">All</a>
+        </span>
+        {{ end }}
+      </div>
+    </figcaption>
+  </figure>
+  {{ end }}
+</div>
+<p id="stream-empty" class="mt-4 hidden rounded-lg border border-dashed border-slate-300 px-3 py-4 text-sm text-slate-500">No streams yet. <a href="/pages/stream/add" class="font-medium text-slate-900">Add one</a>.</p>
+{{ else }}
+<p id="stream-empty" class="rounded-lg border border-dashed border-slate-300 px-3 py-4 text-sm text-slate-500">No streams yet. <a href="/pages/stream/add" class="font-medium text-slate-900">Add one</a>.</p>
+{{ end }}

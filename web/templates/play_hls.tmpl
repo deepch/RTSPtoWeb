@@ -1,78 +1,15 @@
-{{template "head.tmpl" .}}
-<div class="content-header">
-  <div class="container-fluid">
-    <div class="row mb-2">
-      <div class="col-sm-6">
-        <h1 class="m-0 text-dark">Play hls video</h1>
-      </div>
-      <div class="col-sm-6">
-        <ol class="breadcrumb float-sm-right">
-          <li class="breadcrumb-item"><a href="/">Home</a></li>
-          <li class="breadcrumb-item active">Play hls video</li>
-        </ol>
-      </div>
-    </div>
-  </div><!-- /.container-fluid -->
-</div>
-<div class="content">
-  {{template "player.tmpl" .}}
-
-  {{template "foot.tmpl" .}}
-  </div>
-  <script src="/../static/plugins/hlsjs/hls.min.js"></script>
-<script>
-
-  $(document).ready(()=>{
-    startPlay();
-  });
-  function startPlay(){
-    let uuid=$('#uuid').val();
-    let channel=$('#channel').val();
-    let url ='/stream/' + uuid + '/channel/'+channel+'/hls/live/index.m3u8';
-    if ($("#videoPlayer")[0].canPlayType('application/vnd.apple.mpegurl')) {
-        $("#videoPlayer")[0].src = url;
-        $("#videoPlayer")[0].load();
-    } else if (Hls.isSupported()) {
-        let hls=new Hls({manifestLoadingTimeOut:60000});
-        hls.loadSource(url);
-        hls.attachMedia($("#videoPlayer")[0]);
-        hls.on('error', function(e) {
-          console.log(e);
-        })
-    } else {
-          Swal.fire({
-            icon: 'error',
-            title: 'Oops...',
-            text: 'Your browser don`t support hls '
-          });
-    }
-
-  }
-  let canplaythroughTime=null;//time when  buffer have enaugh to play
-
-  $("#videoPlayer")[0].addEventListener('progress', () => {
-  if (typeof document.hidden !== "undefined" && document.hidden && canplaythroughTime!=null) {
-      //no sound, browser paused video without sound in background
-      $("#videoPlayer")[0].currentTime = $("#videoPlayer")[0].buffered.end(($("#videoPlayer")[0].buffered.length - 1)) - canplaythroughTime;
-  }
-  });
-
-  $("#videoPlayer")[0].addEventListener('canplaythrough', () => {
-    if(canplaythroughTime==null){
-      canplaythroughTime=$("#videoPlayer")[0].buffered.end(($("#videoPlayer")[0].buffered.length - 1));
-    }
-  });
-
-  $("#videoPlayer")[0].addEventListener('loadeddata', () => {
-    $("#videoPlayer")[0].play();
-    makePic();
-  });
-
-  // $("#videoPlayer")[0].addEventListener('error', () => {
-  //   console.log('video_error')
-  // });
-  $("#videoPlayer")[0].onerror = function() {
-    console.log("Error " + $("#videoPlayer")[0].error.code + "; details: " + $("#videoPlayer")[0].error.message);
-  }
-
-</script>
+{{ template "head.tmpl" . }}
+<main class="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8 lg:py-8">
+  {{ template "aside.tmpl" . }}
+  <section class="min-w-0">
+    {{ template "player.tmpl" . }}
+    <details data-embed-hide class="group mt-4 rounded-xl bg-white ring-1 ring-slate-200">
+      <summary class="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-xs font-medium text-slate-500 hover:text-slate-900">
+        Connection log
+        <svg viewBox="0 0 24 24" class="size-4 transition group-open:rotate-180" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+      </summary>
+      <pre id="log" class="max-h-56 overflow-auto border-t border-slate-100 px-4 py-3 font-mono text-xs leading-relaxed text-slate-500"></pre>
+    </details>
+  </section>
+</main>
+{{ template "foot.tmpl" . }}
