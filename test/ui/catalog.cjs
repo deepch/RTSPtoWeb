@@ -15,6 +15,10 @@ const assert = require('node:assert/strict');
       await p.goto('http://127.0.0.1:' + process.argv[2] + '/ui/stream/list');
       await p.waitForFunction(() => document.querySelectorAll('[data-preview-state="live"]').length === 3);
       assert.equal(await order(), 'abc');
+      const heading = await p.locator('main h1').boundingBox();
+      const first = await p.locator('.camera-card').first().boundingBox();
+      assert.equal(first.x, heading.x);
+      assert(first.y - heading.y - heading.height <= 20);
       const initial = sockets;
       for (const [mode, expected] of [['id-desc', 'cba'], ['name-desc', 'bac'], ['name', 'cab']]) {
         await p.selectOption('#camera-sort', mode);
