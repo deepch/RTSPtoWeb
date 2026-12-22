@@ -470,3 +470,27 @@ func TestSetPushAndOutput(t *testing.T) {
 		t.Errorf("outputs %d, dials %d", outputs, d.count("rtsp://cam"))
 	}
 }
+
+func TestChannelSnapshotIsolation(t *testing.T) {
+	r := testRegistry(t, newFakeDial(t))
+	in := config.Channel{URL: "rtsp://camera", OnDemand: true, ONVIF: &config.ONVIF{Host: "camera"}, Push: []config.Push{{URL: "rtmp://sink/app/key"}}}
+	if err := r.AddStream("a", config.Stream{Channels: map[string]config.Channel{"0": in}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AddChannel("a", "1", in); err != nil {
+		t.Fatal(err)
+	}
+	mutate := func(ch config.Channel) { ch.ONVIF.Host = "changed"; ch.Push[0].URL = "changed" }
+	mutate(in)
+	for _, id := range []string{"0", "1"} {
+		c := mustChannel(t, r, "a", id)
+		mutate(c.Config())
+		mutate(r.Streams()["a"].Channels[id])
+		s, _ := r.Stream("a")
+		for _, ch := range []config.Channel{c.Config(), s.Channels[id]} {
+			if ch.ONVIF.Host != "camera" || ch.Push[0].URL != "rtmp://sink/app/key" {
+				t.Errorf("channel %s shares mutable settings", id)
+			}
+		}
+	}
+}
