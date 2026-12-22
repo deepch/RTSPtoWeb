@@ -1,4 +1,19 @@
+<aside id="library" aria-label="Camera library">
+  <div class="rail-label">Cameras <span>{{ len .streams }}</span></div>
+  <input type="search" id="library-search" placeholder="Search cameras" aria-label="Search camera library">
+  <p id="destination"></p>
+  <div id="library-items"></div>
+  <a href="/ui/stream/list">Manage cameras ↗</a>
+  <div class="rail-label">Saved views</div>
+  <div id="saved-views"></div>
+  <button id="save-view">＋ Save current view</button>
+</aside>
+<div class="workspace">
 <div class="live-tools">
+  <button id="library-toggle" aria-label="Toggle camera library" title="Camera library" aria-controls="library" aria-expanded="true">
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="3"/><path d="M8 3v14"/></svg>
+  </button>
+  <strong>Live view</strong>
   <button id="layout-toggle" aria-controls="layout-panel" aria-expanded="false">▦ Layout <span></span> ⌄</button>
   <button id="edit-toggle" aria-pressed="false">Edit</button>
   <button id="grid-fullscreen" title="Fullscreen" aria-label="Fullscreen">⛶</button>
@@ -45,6 +60,13 @@
 <div id="wall-message" role="status"></div>
 <div class="wall">
   <div id="grid" class="grid" {{ if eq .page "fullscreenmulti" }}data-fill="1"{{ end }}></div>
+  <section id="active-tools" aria-label="Selected tile">
+    <button id="switch-camera" title="Change camera"><span id="tile-number"></span><span id="active-name" aria-live="polite"></span></button>
+    <select data-channel-select aria-label="Channel"></select>
+    <div id="protocols" role="group" aria-label="Protocol"></div>
+    <button data-expand-tile aria-label="Expand" title="Expand">⤢</button>
+    <button data-actions aria-label="Tile actions" title="Tile actions">•••</button>
+  </section>
   {{ template "catalog.tmpl" . }}
   <dialog id="layout-dialog">
     <form method="dialog">
@@ -98,16 +120,15 @@
       <div class="feed"><video autoplay muted playsinline></video></div>
       <button data-add>＋ Camera</button>
       <div class="cell-tools">
+        <span data-number></span>
         <button data-replace title="Replace camera"></button>
-        <select data-channel-select aria-label="Channel"></select>
-        <select data-protocol aria-label="Protocol"></select>
         <span data-badge-text role="status"></span>
         <button data-retry>Retry</button>
-        <button data-expand-tile aria-label="Expand" title="Expand">⤢</button>
-        <button data-actions aria-label="Tile actions">•••</button>
       </div>
       <button data-move aria-label="Move or edit tile" title="Drag to move or click to edit">⠿</button>
       <button data-resize aria-label="Resize tile" title="Drag to resize or click to edit">◢</button>
     </div>
   </template>
+</div>
+
 </div>

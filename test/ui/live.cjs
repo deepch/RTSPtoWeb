@@ -48,8 +48,8 @@ const assert = require('node:assert/strict');
     await p.goto('http://127.0.0.1:' + Number(process.argv[2] || 18087) + '/');
     const tile = p.locator('.tile').first(),
       name = tile.locator('[data-replace]'),
-      mode = tile.locator('[data-protocol]'),
-      channel = tile.locator('[data-channel-select]');
+      mode = p.locator('#protocols'),
+      channel = p.locator('[data-channel-select]');
     const all = () =>
       p.waitForFunction(() => document.querySelectorAll('.tile[data-state=live]').length === 6);
     const live = () => p.waitForFunction(() => document.querySelector('.tile').dataset.state === 'live');
@@ -99,20 +99,19 @@ const assert = require('node:assert/strict');
     await live();
     await channel.selectOption('2');
     await tile.locator('[data-retry]').waitFor();
-    await tile.locator('[data-actions]').click();
+    await p.locator('[data-actions]').click();
     await p.click('[data-undo]');
     await live();
     assert.equal(await channel.inputValue(), '1');
     for (const kind of ['hls', 'hlsll', 'webrtc', 'mse']) {
-      await mode.selectOption(kind);
+      await mode.locator('[data-protocol=' + kind + ']').click();
       await live();
       console.log(kind, 'live');
     }
-    await tile.evaluate(async (n) => {
-      const select = n.querySelector('[data-protocol]');
+    await mode.evaluate(async (n) => {
       for (let i = 0; i < 100; i++) {
-        select.value = ['hls', 'webrtc', 'hlsll', 'mse'][i % 4];
-        select.dispatchEvent(new Event('change', { bubbles: true }));
+        const kind = ['hls', 'webrtc', 'hlsll', 'mse'][i % 4];
+        n.querySelector('[data-protocol=' + kind + ']').click();
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
     });
@@ -128,7 +127,12 @@ const assert = require('node:assert/strict');
     await all();
     assert.equal(await channel.inputValue(), '1');
     await p.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
-    await p.waitForFunction(() => window.counts().slice(1).every((n) => n === 0));
+    await p.waitForFunction(() =>
+      window
+        .counts()
+        .slice(1)
+        .every((n) => n === 0),
+    );
     await p.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
     await all();
     assert.deepEqual(errors, []);
