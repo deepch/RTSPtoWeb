@@ -1,7 +1,6 @@
 package server
 
 import (
-	"net/http"
 	"strings"
 	"testing"
 )
@@ -39,20 +38,15 @@ func TestUIAccess(t *testing.T) {
 	}
 }
 
-func TestOptionalUIControls(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		e := newEnv(t, `{"server":{},"streams":{"live":{"channels":{"0":{"url":"rtsp://camera/live","on_demand":true}}}}}`)
-		e.srv.mux = http.NewServeMux()
-		if enabled {
-			e.srv.mux.Handle("POST /onvif/discover", http.NotFoundHandler())
-			e.srv.mux.Handle("GET /stream/{uuid}/channel/{channel}/push", http.NotFoundHandler())
-		}
-		e.srv.uiRoutes()
-		for _, page := range []string{"add", "edit/live"} {
-			got := e.do("GET", "/ui/stream/"+page, "")
-			if got.code != 200 || strings.Contains(got.body, "data-discover") != enabled || strings.Contains(got.body, "data-push") != (enabled && page != "add") {
-				t.Errorf("wrong controls on %s with optional APIs enabled=%t (HTTP %d)", page, enabled, got.code)
-			}
+func TestCameraPages(t *testing.T) {
+	e := newEnv(t, `{"server":{"http_demo":true},"streams":{"cam":{"name":"Lobby","channels":{"0":{"url":"rtsp://camera/live","on_demand":true}}}}}`)
+	for path, want := range map[string]string{
+		"/": "Manage Lobby", "/ui/stream/add": "rtmp://host/app/stream", "/ui/multiview": "1 column",
+		"/ui/player/all/cam/0": "LL-HLS", "/ui/player/mse/cam/0": "data-badge-text",
+	} {
+		got := e.do("GET", path, "")
+		if got.code != 200 || !strings.Contains(got.body, want) || strings.Contains(got.body, ">Home</a>") {
+			t.Errorf("%s: HTTP %d, expected %q and camera navigation", path, got.code, want)
 		}
 	}
 }
