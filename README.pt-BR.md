@@ -78,6 +78,8 @@ Substitua o endereço pelo da sua câmera. Uma lista ICE vazia desativa STUN e T
 
 ## API
 
+[A reprodução WHEP](docs/whep.md) usa SDP e uma URL de sessão.
+
 Liste as câmeras e incorpore o reprodutor MSE. Os exemplos usam o fluxo `gate` e o canal `0`.
 
 ```bash
