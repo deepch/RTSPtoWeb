@@ -199,3 +199,19 @@ func TestSaveInPlaceDoesNotChmod(t *testing.T) {
 		t.Errorf("mode = %v", fi.Mode())
 	}
 }
+
+func TestSaveAtomicRefusesBindMountFallback(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := rename
+	defer func() { rename = old }()
+	rename = func(string, string) error { return syscall.EBUSY }
+	if err := SaveAtomic(path, nil); !errors.Is(err, syscall.EBUSY) {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "{}" {
+		t.Fatal("original file changed")
+	}
+}

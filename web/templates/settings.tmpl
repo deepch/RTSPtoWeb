@@ -1,0 +1,42 @@
+{{ template "head.tmpl" . }}
+<main class="camera-form">
+  <h1>Server Settings</h1>
+  <p class="hint">Changes take effect after a manual server restart. Manage access, certificates and credentials in config.json.</p>
+  <form id="server-settings">
+    <p role="status">Loading settings…</p>
+    <fieldset disabled>
+      <section>
+        <h2>Logging</h2>
+        <label>Log level
+          <select name="log_level">
+            <option value="">Default (info)</option>
+            <option>trace</option><option>debug</option><option>info</option>
+            <option>warn</option><option>warning</option><option>error</option><option>fatal</option><option>panic</option>
+          </select>
+        </label>
+      </section>
+      <section>
+        <h2>MP4 recording</h2>
+        <div class="setting-fields">
+          <label>Maximum duration<input name="save_max_duration" placeholder="1h"></label>
+          <label>Per channel<input name="save_max_per_channel" type="number" min="0" placeholder="2"></label>
+          <label>Server total<input name="save_max_total" type="number" min="0" placeholder="16"></label>
+        </div>
+        <p class="hint">Use a duration like 30m or 2h, or 0 for unlimited time. Blank fields use the default duration and concurrent recording limits.</p>
+      </section>
+      <section>
+        <h2>WebRTC ports</h2>
+        <div class="setting-fields">
+          <label>Single TCP / UDP<input name="webrtc_port" type="number" min="0" max="65535" placeholder="Auto"></label>
+          <label>UDP minimum<input name="webrtc_port_min" type="number" min="0" max="65535" placeholder="Auto"></label>
+          <label>UDP maximum<input name="webrtc_port_max" type="number" min="0" max="65535" placeholder="Auto"></label>
+        </div>
+        <p class="hint">Choose a single port or an increasing UDP range. Leave all three blank for automatic selection.</p>
+      </section>
+      <button class="primary" type="submit">Save settings</button>
+    </fieldset>
+    <p role="alert"></p>
+  </form>
+</main>
+<script src="/static/js/settings.js"></script>
+{{ template "foot.tmpl" . }}

@@ -237,3 +237,21 @@ html[data-embed="1"] [data-player]:has([data-state=error]) .status { display:fle
   .tile[data-state=error] [data-retry] { bottom:18px; }
   .tile [data-add] { font-size:12px; }
 }
+
+#server-settings section, #server-settings [role=status] {
+  margin:16px 0; padding:16px; background:white; border:1px solid var(--line); border-radius:14px;
+}
+#server-settings [role=status] { color:#1e40af; background:#eff6ff; border-color:#bfdbfe; }
+#server-settings [role=alert] { color:#b91c1c; margin-top:10px; }
+#server-settings h2 { font-weight:600; font-size:16px; margin-bottom:12px; }
+#server-settings :disabled { cursor:default; }
+#server-settings button:disabled { opacity:.5; }
+#server-settings select, .setting-fields input { display:block; width:100%; margin-top:6px; }
+.setting-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+[data-advanced] { border-block:1px solid var(--line); }
+[data-advanced] summary, [data-advanced] button { color:var(--blue); font-weight:550; }
+[data-advanced] summary::before { content:'›'; margin-right:10px; font-size:20px; }
+[data-advanced][open] summary::before { transform:rotate(90deg); }
+[data-advanced] > label:not([hidden]) { display:flex; gap:10px; align-items:center; }
+[data-advanced] .setting-fields { margin-top:10px; }
+@media (max-width:620px) { .setting-fields { grid-template-columns:1fr; } }

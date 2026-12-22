@@ -147,6 +147,10 @@ type Stream struct {
 // (DisableAudio is its opposite) and "insecure_skip_verify" (InsecureTLS),
 // see legacy.go.
 type Channel struct {
+	// Zero inherits channel_defaults, then the vdk relay defaults.
+	RetrySeconds         int
+	PacketTimeoutSeconds int
+
 	Name     string
 	URL      string // rtsp://, rtsps://, srt://, rtmp://, dvrip://
 	OnDemand bool   // connect only while somebody watches
@@ -246,6 +250,9 @@ func (c *Config) CheckChannel(streamID, id string, ch Channel) error {
 	if strings.TrimSpace(ch.URL) == "" {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q has no url", streamID, id))
 	}
+	if ch.RetrySeconds < 0 || ch.RetrySeconds > 3600 || ch.PacketTimeoutSeconds < 0 || ch.PacketTimeoutSeconds > 3600 {
+		errs = append(errs, fmt.Errorf("config: stream %q channel %q: retry and packet timeout must be 0 to 3600 seconds", streamID, id))
+	}
 	if ch.MaxViewers < 0 {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q: max_viewers must not be negative", streamID, id))
 	}
@@ -269,6 +276,12 @@ func (c *Config) Effective(ch Channel) Channel {
 	}
 	if ch.URL == "" {
 		ch.URL = d.URL
+	}
+	if ch.RetrySeconds == 0 {
+		ch.RetrySeconds = d.RetrySeconds
+	}
+	if ch.PacketTimeoutSeconds == 0 {
+		ch.PacketTimeoutSeconds = d.PacketTimeoutSeconds
 	}
 	if ch.MaxViewers == 0 {
 		ch.MaxViewers = d.MaxViewers
