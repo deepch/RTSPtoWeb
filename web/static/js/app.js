@@ -9,7 +9,8 @@
       node.classList.add('hidden');
     });
   }
-  const ICE = [{ urls: ['stun:stun.l.google.com:19302'] }];
+  const urls = document.body.dataset.stun.trim().split(/\s+/).filter(Boolean);
+  const ICE = urls.length ? [{ urls }] : [];
 
   const logBox = () => document.getElementById('log');
   const log = (msg) => {

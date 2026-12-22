@@ -65,3 +65,67 @@ func TestSettingsAccessAndPersistence(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestICESettings(t *testing.T) {
+	const initial = `{"server":{"http_demo":true,"http_login":"u","http_password":"p","ice_servers":["stun:127.0.0.1:9","turn:localhost:3478"],"ice_username":"relay","ice_credential":"old-secret","ice_candidates":["192.0.2.1"]}}`
+	e := newEnv(t, initial)
+	hdr := []string{"Authorization", basicUP, "Origin", "http://example.com", "X-RTSPtoWeb-Settings", "1"}
+	request := func(body string, want int) {
+		t.Helper()
+		method := "POST"
+		if body == "" {
+			method = "GET"
+		}
+		r := e.do(method, "/server/settings", body, hdr...)
+		if r.code != want || strings.Contains(r.body, "secret") || strings.Contains(r.body, "ice_credential") {
+			t.Fatalf("status %d, wanted %d or sensitive response", r.code, want)
+		}
+	}
+	read := func() *config.Server {
+		t.Helper()
+		cfg, _, err := config.Load(e.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &cfg.Server
+	}
+	request("", 200)
+	for _, bad := range []string{
+		`{"ice_servers":["stun:localhost","turn:user:secret@localhost"]}`,
+		`{"ice_servers":["turn:localhost:65536"]}`,
+		`{"ice_servers":["https://invalid"]}`,
+		`{"ice_servers":["stun:localhost?key=secret"]}`,
+		`{"ice_candidates":["127.0.0.1","invalid"]}`,
+		`{"clear_ice_credential":true}`,
+		`{"ice_credential":null}`,
+		`{"ice_username":""}`,
+		`{"ice_servers":[],"ice_credential":"new-secret","clear_ice_credential":true}`,
+	} {
+		request(bad, 400)
+	}
+	if data, _ := os.ReadFile(e.path); string(data) != initial {
+		t.Fatal("invalid update changed disk")
+	}
+	request(`{"ice_servers":["stun:localhost:3478","turns:localhost:5349?transport=tcp"],"ice_credential":"","ice_candidates":["2001:db8::1"]}`, 200)
+	if read().ICECredential != "old-secret" || e.srv.opts.Config.Server.ICEServers[0] != "stun:127.0.0.1:9" || e.srv.opts.Config.Server.ICECandidates[0] != "192.0.2.1" {
+		t.Fatal("blank password or slice isolation")
+	}
+	request(`{"ice_credential":"new-secret","ice_username":"relay2"}`, 200)
+	if c := read(); c.ICECredential != "new-secret" || c.ICEUsername != "relay2" || c.ICECandidates[0] != "2001:db8::1" {
+		t.Fatal("replacement failed")
+	}
+	data, _ := os.ReadFile(e.path)
+	restarted := newEnv(t, string(data))
+	html := restarted.do("GET", "/ui/multiview", "").body
+	if !strings.Contains(html, "stun:localhost:3478") || strings.Contains(html, "turns:") || strings.Contains(html, "new-secret") || strings.Contains(html, "relay2") {
+		t.Fatal("browser ICE isolation")
+	}
+	request(`{"ice_servers":[],"clear_ice_credential":true}`, 200)
+	if c := read(); c.ICECredential != "" || len(browserSTUN(c.ICEServers)) != 0 {
+		t.Fatal("clear failed")
+	}
+	legacy := newEnv(t, `{"server":{"http_login":"u","http_password":"p","ice_servers":["turn:u:secret@localhost"]}}`)
+	if strings.Contains(legacy.do("GET", "/server/settings", "", hdr...).body, "secret") {
+		t.Fatal("legacy URL leaked")
+	}
+}

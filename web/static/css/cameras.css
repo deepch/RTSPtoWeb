@@ -255,3 +255,10 @@ html[data-embed="1"] [data-player]:has([data-state=error]) .status { display:fle
 [data-advanced] > label:not([hidden]) { display:flex; gap:10px; align-items:center; }
 [data-advanced] .setting-fields { margin-top:10px; }
 @media (max-width:620px) { .setting-fields { grid-template-columns:1fr; } }
+#server-settings label:not(.flex) { display:block; margin-top:12px; }
+#server-settings textarea, #server-settings input:not([type]), #server-settings input[type=password] {
+  display:block; width:100%; margin-top:6px; padding:8px 12px; border:1px solid var(--line);
+  border-radius:9px; background:#f8fafc; font-size:16px; resize:vertical;
+}
+.access-status { display:grid; grid-template-columns:1fr auto; margin-top:12px; gap:8px; }
+.access-status dd { text-align:right; font-weight:550; }

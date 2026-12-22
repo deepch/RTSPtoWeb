@@ -256,8 +256,8 @@ func (s *Server) connect(ctx context.Context, ch *streams.Channel, offer64 strin
 	if err != nil {
 		m.Close()
 		s.viewers.release(ch)
-		// The pion error goes to the log only.
-		slog.Info("webrtc: bad SDP offer", "channel", ch.Stream()+"/"+ch.ID(), "err", err)
+		// Pion errors may contain the original ICE URL.
+		slog.Info("webrtc: bad SDP offer", "channel", ch.Stream()+"/"+ch.ID())
 		return "", badRequest{errBadOffer}
 	}
 	go func() {

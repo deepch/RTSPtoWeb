@@ -51,7 +51,7 @@ type Server struct {
 	// LogLevel is one of trace, debug, info, warn, warning, error, fatal,
 	// panic (the logrus names used by master). Empty means info.
 	LogLevel string `json:"log_level"`
-	// ICEServers are STUN/TURN URLs used by the server and sent to the player.
+	// ICEServers are server STUN/TURN URLs. Only STUN is shared with the player.
 	ICEServers    []string `json:"ice_servers"`
 	ICEUsername   string   `json:"ice_username"`
 	ICECredential string   `json:"ice_credential"`

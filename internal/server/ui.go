@@ -51,6 +51,7 @@ func (s *Server) uiRoutes() {
 		}
 		static.ServeHTTP(w, r)
 	}))
+	cs := s.opts.Config.Server
 	defaults := s.opts.Config.Effective(config.Channel{DisableAudio: true})
 	for route, page := range map[string]string{
 		"GET /ui/settings":                          "settings",
@@ -119,7 +120,9 @@ func (s *Server) uiRoutes() {
 			}
 			var buf bytes.Buffer
 			if err := pages.ExecuteTemplate(&buf, name+".tmpl", map[string]any{
-				"defaults": defaults, "onvif": onvif, "push": push,
+				"login": cs.HTTPLogin != "" && cs.HTTPPassword != "", "auth": cs.HTTPAuth,
+				"https": cs.HTTPS, "autoTLS": cs.HTTPSAutoTLS, "token": cs.Token.Enable,
+				"stun": browserSTUN(cs.ICEServers), "defaults": defaults, "onvif": onvif, "push": push,
 				"page": page, "streams": catalog, "uuid": id, "channel": ch, "query": r.URL.Query(), "options": opts,
 			}); err != nil {
 				http.Error(w, "Cannot render page", 500)

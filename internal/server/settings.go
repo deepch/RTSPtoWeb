@@ -7,15 +7,19 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/deepch/RTSPtoWeb/internal/config"
 )
 
-// The same narrow allowlist drives reads and writes. Access, secrets, file
-// paths and network destinations stay under the control of the operator.
+// The same narrow allowlist drives reads and writes. Access and file paths
+// stay under operator control. The TURN password is handled separately.
 func settingsFields(c *config.Server) map[string]any {
 	return map[string]any{
+		"ice_servers":          &c.ICEServers,
+		"ice_username":         &c.ICEUsername,
+		"ice_candidates":       &c.ICECandidates,
 		"log_level":            &c.LogLevel,
 		"save_max_duration":    &c.SaveMaxDuration,
 		"save_max_per_channel": &c.SaveMaxPerChannel,
@@ -41,7 +45,7 @@ func (s *Server) serverSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Authenticated same-origin request required.", 403)
 			return
 		}
-		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))
 		if err != nil || json.Unmarshal(data, &patch) != nil || len(patch) == 0 {
 			http.Error(w, "Invalid settings request.", 400)
 			return
@@ -53,14 +57,24 @@ func (s *Server) serverSettings(w http.ResponseWriter, r *http.Request) {
 	if s.pending != nil {
 		next = *s.pending
 	}
+	// JSON decoding reuses slice capacity. Isolate active and pending state.
+	next.ICEServers = slices.Clone(next.ICEServers)
+	next.ICECandidates = slices.Clone(next.ICECandidates)
 	fields := settingsFields(&next)
 	if patch != nil {
 		for k, v := range patch {
+			if k == "ice_credential" || k == "clear_ice_credential" {
+				continue
+			}
 			dst, ok := fields[k]
 			if !ok || string(v) == "null" || json.Unmarshal(v, dst) != nil {
 				http.Error(w, "Unknown setting or invalid value.", 400)
 				return
 			}
+		}
+		if err := updateICE(&next, patch); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
 		}
 		check := config.Config{Server: next}
 		if err := check.Normalize(); err != nil {
@@ -73,7 +87,28 @@ func (s *Server) serverSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		s.pending = &next
 	}
-	writeJSON(w, 200, map[string]any{"settings": fields, "writable": writable, "restart": !reflect.DeepEqual(fields, settingsFields(&active))})
+	restart := next.ICECredential != active.ICECredential || !reflect.DeepEqual(fields, settingsFields(&active))
+	// Do not echo malformed legacy URLs containing inline credentials.
+	for _, raw := range next.ICEServers {
+		if !validICEURL(raw) {
+			delete(fields, "ice_servers")
+		}
+	}
+	for _, ip := range next.ICECandidates {
+		if !validCandidate(ip) {
+			delete(fields, "ice_candidates")
+		}
+	}
+	if !writable {
+		delete(fields, "ice_username")
+		delete(fields, "ice_servers")
+		delete(fields, "ice_candidates")
+	}
+	result := map[string]any{"settings": fields, "writable": writable, "restart": restart}
+	if writable {
+		result["credential_set"] = next.ICECredential != ""
+	}
+	writeJSON(w, 200, result)
 }
 
 // Patch the original document so even unrecognized extensions survive.

@@ -1,10 +1,25 @@
 {{ template "head.tmpl" . }}
 <main class="camera-form">
   <h1>Server Settings</h1>
-  <p class="hint">Changes take effect after a manual server restart. Manage access, certificates and credentials in config.json.</p>
+  <p class="hint">Changes take effect after a manual server restart. Manage HTTP access, listeners, certificates and token authorization in config.json.</p>
   <form id="server-settings">
     <p role="status">Loading settings…</p>
     <fieldset disabled>
+      <section>
+        <h2>WebRTC · ICE servers</h2>
+        <p class="hint">Enter one URL per line. The server uses STUN and TURN. Browsers receive only stun: URLs. TURN credentials stay on the server.</p>
+        <label>STUN / TURN URLs
+          <textarea name="ice_servers" rows="3" spellcheck="false" placeholder="stun:stun.example.org:3478&#10;turn:relay.example.org:3478?transport=udp&#10;turns:relay.example.org:5349?transport=tcp"></textarea>
+        </label>
+        <p class="hint" id="ice-mode"></p>
+        <label>TURN username<input name="ice_username" autocomplete="off" maxlength="256"></label>
+        <label>New TURN password<input name="ice_credential" type="password" maxlength="1024" autocomplete="new-password" placeholder="Leave blank to keep the current password"></label>
+        <label class="flex items-center gap-2"><input type="checkbox" name="clear_ice_credential"> Clear saved TURN password</label>
+        <label>Public IP addresses for NAT
+          <textarea name="ice_candidates" rows="2" spellcheck="false" placeholder="203.0.113.7"></textarea>
+        </label>
+        <p class="hint">One IP per line. Leave empty to advertise local host candidates.</p>
+      </section>
       <section>
         <h2>Logging</h2>
         <label>Log level
@@ -32,6 +47,16 @@
           <label>UDP maximum<input name="webrtc_port_max" type="number" min="0" max="65535" placeholder="Auto"></label>
         </div>
         <p class="hint">Choose a single port or an increasing UDP range. Leave all three blank for automatic selection.</p>
+      </section>
+      <section>
+        <h2>Access · configuration file only</h2>
+        <p class="hint">Change these options in config.json to avoid locking yourself out.</p>
+        <dl class="access-status">
+          <dt>API sign-in</dt><dd>{{ if .login }}Required{{ else }}Off{{ end }}</dd>
+          <dt>UI sign-in</dt><dd>{{ if and .login .auth }}Required{{ else }}Off{{ end }}</dd>
+          <dt>HTTPS</dt><dd>{{ if .https }}{{ if .autoTLS }}Automatic TLS{{ else }}Certificate files{{ end }}{{ else }}Off{{ end }}</dd>
+          <dt>Viewer authorization</dt><dd>{{ if .token }}Token backend{{ else }}Off{{ end }}</dd>
+        </dl>
       </section>
       <button class="primary" type="submit">Save settings</button>
     </fieldset>

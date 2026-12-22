@@ -48,7 +48,7 @@
     html[data-embed="1"] body[data-page="play_webrtc"] [data-stage] { aspect-ratio: auto; }
   </style>
 </head>
-<body class="min-h-screen bg-[#f6f7f9] text-slate-900 antialiased" data-page="{{ .page }}"{{ if .uuid }} data-uuid="{{ .uuid }}"{{ end }}{{ if .channel }} data-channel="{{ .channel }}"{{ end }}>
+<body data-stun="{{ range .stun }}{{ . }} {{ end }}" class="min-h-screen bg-[#f6f7f9] text-slate-900 antialiased" data-page="{{ .page }}"{{ if .uuid }} data-uuid="{{ .uuid }}"{{ end }}{{ if .channel }} data-channel="{{ .channel }}"{{ end }}>
   <header data-embed-hide>
     <div class="topbar">
       <a href="/" class="brand"><span>▶</span>RTSPtoWeb</a>
