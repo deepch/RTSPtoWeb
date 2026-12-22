@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	sdk "github.com/deepch/onvif"
+
 	"github.com/deepch/RTSPtoWeb/internal/onvif/onviftest"
 )
 
@@ -58,6 +60,15 @@ func TestProfiles(t *testing.T) {
 	}
 	if strings.Contains(cam.Bodies(), testPassword) {
 		t.Fatal("the password was sent in clear text over http")
+	}
+}
+
+func TestProfilesRejectUnrelatedReply(t *testing.T) {
+	cam := onviftest.New(t)
+	cam.WrongProfilesReply = true
+	_, err := Profiles(context.Background(), Credentials{Host: cam.Host()}, Options{})
+	if !errors.Is(err, sdk.ErrUnexpectedResponse) {
+		t.Fatalf("expected a mismatched SOAP response, got %v", err)
 	}
 }
 

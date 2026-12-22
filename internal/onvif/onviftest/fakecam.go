@@ -35,6 +35,8 @@ type Cam struct {
 	Redirect string
 	// Delay holds GET /snapshot.jpg.
 	Delay time.Duration
+	// WrongProfilesReply simulates a camera returning another operation's reply.
+	WrongProfilesReply bool
 	// Refuse answers 401 to every call.
 	Refuse bool
 	calls  map[string]int
@@ -151,6 +153,9 @@ func (c *Cam) answer(op string) (string, bool) {
 	case "GetCapabilities":
 		return `<tds:GetCapabilitiesResponse><tds:Capabilities><tt:Device><tt:XAddr>` + base + `/onvif/device_service</tt:XAddr></tt:Device></tds:Capabilities></tds:GetCapabilitiesResponse>`, true
 	case "GetProfiles":
+		if c.WrongProfilesReply {
+			return "<tr2:GetStreamUriResponse/>", true
+		}
 		return `<tr2:GetProfilesResponse>` +
 			`<tr2:Profiles token="main" fixed="true"><tr2:Name>Main</tr2:Name></tr2:Profiles>` +
 			`<tr2:Profiles token="sub" fixed="true"><tr2:Name>Sub</tr2:Name></tr2:Profiles>` +
