@@ -111,3 +111,34 @@ html[data-embed="1"] [data-player]:has([data-state=error]) .status { display:fle
 [data-preview-state] { margin-left:auto; color:var(--muted); font-size:13px; }
 [data-preview-state=live] { color:#15803d; }
 [data-preview-state=error] { color:#b91c1c; }
+
+/* Keep the controls in view at laptop heights. Embedded players fill their host. */
+.cameras:has(figure:only-child) { max-width:592px; min-width:0; }
+.playback-switch { padding:0 16px 12px; }
+.playback-switch [aria-current] { color:#1d4ed8; background:#eff6ff; }
+[data-expand] { margin-left:auto; padding:0 12px; color:var(--blue); font-weight:550; border-radius:8px; }
+[data-expand]:hover { background:#eff6ff; }
+@media (min-width:768px) {
+  html:not([data-embed]) .watch:has(#stage):not(.expanded) {
+    --video-width:min(800px,92.444vh);
+    max-width:calc(var(--video-width) + 50px);
+  }
+  .watch:has(#stage) .player-caption { padding-top:12px; }
+  .watch:has(#stage) .status { padding-bottom:8px; }
+}
+@media (min-width:1024px) {
+  html:not([data-embed]) .watch:has(#stage):not(.expanded) {
+    max-width:calc(var(--video-width) + 294px);
+  }
+  html:not([data-embed]) .watch:has(#stage):has([data-sidebar][aria-expanded=false]):not(.expanded) {
+    max-width:calc(var(--video-width) + 118px);
+  }
+  .watch aside { align-self:start; }
+  .watch aside nav { max-height:60vh; overflow-y:auto; padding:2px; }
+}
+@media (max-width:767px) {
+  [data-expand] { display:none; }
+  html:not([data-embed]) .watch:has(#stage) section { display:contents; }
+  html:not([data-embed]) .watch:has(#stage) section > details { order:3; margin-top:0; }
+  .watch:has(#stage) aside { margin:0 16px; }
+}
