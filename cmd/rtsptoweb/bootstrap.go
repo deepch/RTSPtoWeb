@@ -18,6 +18,9 @@ func loadOrInitialize(path, variable string, check bool) (*config.Config, []stri
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		return config.Load(path)
 	}
+	if err := config.CheckFileKey(); err != nil {
+		return nil, nil, err
+	}
 	raw := os.Getenv(variable)
 	if raw == "" {
 		return nil, nil, errors.New("initial configuration variable is empty or missing")
@@ -36,12 +39,16 @@ func loadOrInitialize(path, variable string, check bool) (*config.Config, []stri
 
 // Publish a complete, private file without replacing a concurrent writer.
 func installConfig(path, raw string) error {
+	data, err := config.ProtectFile([]byte(raw))
+	if err != nil {
+		return err
+	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".init-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, err = f.WriteString(raw)
+	_, err = f.Write(data)
 	closeErr := f.Close()
 	if err != nil {
 		return err

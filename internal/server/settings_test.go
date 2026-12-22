@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -150,5 +151,28 @@ func TestRTSPSessionTiming(t *testing.T) {
 	}
 	if r := e.do("GET", "/stream/cam/info", ""); r.code != 200 || !strings.Contains(r.body, `"rtsp_keep_alive_seconds": 5`) {
 		t.Fatal(r)
+	}
+}
+
+func TestProtectedSettings(t *testing.T) {
+	t.Setenv("RTSPTOWEB_CONFIG_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	path := t.TempDir() + "/settings"
+	raw, err := config.ProtectFile([]byte(`{"server":{"http_password":"example"},"streams":{},"plugin":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = saveSettings(path, map[string]json.RawMessage{"log_level": []byte(`"warn"`)}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = os.ReadFile(path)
+	if err != nil || strings.Contains(string(raw), "example") {
+		t.Fatal("plaintext settings")
+	}
+	data, err := config.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "example") || !strings.Contains(string(data), "plugin") || !strings.Contains(string(data), "warn") {
+		t.Fatal("settings lost")
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -114,7 +113,7 @@ func (s *Server) serverSettings(w http.ResponseWriter, r *http.Request) {
 // Patch the original document so even unrecognized extensions survive.
 // Reject ambiguous section names instead of creating a second server section.
 func saveSettings(path string, patch map[string]json.RawMessage) error {
-	data, err := os.ReadFile(path)
+	data, err := config.ReadFile(path)
 	if err != nil {
 		return err
 	}
