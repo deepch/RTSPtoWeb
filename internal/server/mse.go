@@ -119,6 +119,7 @@ func (s *Server) mse(w http.ResponseWriter, r *http.Request) {
 		mseCloseWith(conn, log, mseCause(ctx, err))
 		return
 	}
+	codecs = limitChannelTracks(ch, codecs)
 	v, err := ch.Subscribe()
 	if err != nil {
 		mseCloseWith(conn, log, err)
@@ -259,9 +260,11 @@ func msePlayable(c av.CodecData) av.CodecData {
 }
 
 // mseTracks picks the codecs a browser can play: the first video track and
-// the first playable audio track. It returns their indexes in codecs, the
-// codecs to give the muxer and the MIME codecs parameter.
+// the first playable audio track among the first maxTracks. It returns
+// their indexes in codecs, the codecs to give the muxer and the MIME codecs
+// parameter.
 func mseTracks(codecs []av.CodecData) (keep []int, out []av.CodecData, mime string) {
+	codecs = limitTracks(codecs)
 	var tags []string
 	audio, video := false, false
 	for i, c := range codecs {
@@ -345,6 +348,7 @@ func mseServe(ctx context.Context, conn mseConn, v mseViewer, codecs []av.CodecD
 			codecs, gen = now, g
 		}
 	}
+	codecs = limitTracks(codecs) // before the int8 track indexes below
 	keep, sub, mime := mseTracks(codecs)
 	if len(keep) == 0 {
 		return errMSENoTracks
@@ -400,14 +404,14 @@ func mseServe(ctx context.Context, conn mseConn, v mseViewer, codecs []av.CodecD
 				if now, g := cv.Codecs(); g != gen && now != nil {
 					// A reconnect sets the codecs again; only a real
 					// change needs a new init segment.
-					if !sameCodecs(codecs, now) {
+					if !sameCodecs(codecs, limitTracks(now)) {
 						return ErrCodecsChanged
 					}
 					gen = g
 				}
 			}
 			n, ok := idx[pkt.Idx]
-			if !ok {
+			if !ok || !counted(pkt) {
 				continue
 			}
 			if !started {

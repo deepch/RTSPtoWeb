@@ -365,7 +365,7 @@ func TestMSENotFound(t *testing.T) {
 // 401/403 before the upgrade.
 func TestMSEToken(t *testing.T) {
 	b := newTokenBackend(t)
-	cfg := `{"server": {"token": {"enable": true, "backend": "` + b.URL + `"}}, "streams": {"cam": {"channels": {"0": {"url": "fake://cam"}}}}}`
+	cfg := `{"server": {"token": {"enable": true, "cache_ttl": "0", "backend": "` + b.URL + `"}}, "streams": {"cam": {"channels": {"0": {"url": "fake://cam"}}}}}`
 	e := newMSEEnv(t, cfg, mseLoadFixture(t, false), nil)
 
 	c, _, err := e.dial(msePath+"?token=abc", true)

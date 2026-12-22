@@ -44,6 +44,10 @@ type Options struct {
 	Relay relay.Options
 	// Defaults are channel_defaults, applied with config.Config.Effective.
 	Defaults *config.Channel
+	// Output, when set, runs on its own goroutine for every channel that
+	// starts and must return once the channel's Done is closed; Wait waits
+	// for it. The RTMP push of internal/push runs here.
+	Output func(*Channel)
 }
 
 // Registry holds the streams. It is safe for concurrent use.
@@ -196,6 +200,29 @@ func (r *Registry) EditChannel(streamID, channelID string, cfg config.Channel) e
 	return nil
 }
 
+// SetPush replaces the RTMP push targets of a channel. Unlike
+// EditChannel the source keeps running; the channel's Output sees the
+// change through Channel.Push.
+func (r *Registry) SetPush(streamID, channelID string, push []config.Push) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s, ok := r.streams[streamID]
+	if !ok {
+		return fmt.Errorf("%w: %q", ErrStreamNotFound, streamID)
+	}
+	c, ok := s.channels[channelID]
+	if !ok {
+		return fmt.Errorf("%w: %s/%s", ErrChannelNotFound, streamID, channelID)
+	}
+	sc := cloneStream(s.cfg)
+	ch := sc.Channels[channelID]
+	ch.Push = slices.Clone(push)
+	sc.Channels[channelID] = ch
+	s.cfg = sc
+	c.setPush(push)
+	return nil
+}
+
 // DeleteChannel stops one channel and removes it from its stream.
 func (r *Registry) DeleteChannel(streamID, channelID string) error {
 	r.mu.Lock()
@@ -245,6 +272,13 @@ func (r *Registry) startChannel(streamID, channelID string, cfg config.Channel) 
 		<-c.Done()
 		c.hub.Wait()
 	}()
+	if r.opts.Output != nil {
+		r.wg.Add(1)
+		go func() {
+			defer r.wg.Done()
+			r.opts.Output(c)
+		}()
+	}
 	return c
 }
 
@@ -254,9 +288,13 @@ func stopAll(s *stream) {
 	}
 }
 
-// cloneStream copies the channel map so callers cannot change the
-// registry's config.
+// cloneStream copies the channel map and the push lists so callers cannot
+// change the registry's config.
 func cloneStream(s config.Stream) config.Stream {
 	s.Channels = maps.Clone(s.Channels)
+	for n, ch := range s.Channels {
+		ch.Push = slices.Clone(ch.Push)
+		s.Channels[n] = ch
+	}
 	return s
 }

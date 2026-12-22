@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/deepch/RTSPtoWeb/internal/config"
+	"github.com/deepch/RTSPtoWeb/internal/push"
 	"github.com/deepch/RTSPtoWeb/internal/streams"
 )
 
@@ -44,8 +45,13 @@ type Options struct {
 	// BeforeMP4Trailer, when set, is called by a save/mp4 recording just
 	// before it writes the MP4 index. Tests use it to hold a recording.
 	BeforeMP4Trailer func()
+	// ONVIF configures discovery, profiles and posters (onvif.go).
+	ONVIF ONVIFOptions
 	// HLS configures HLS and LL-HLS (hls.go).
 	HLS HLSOptions
+	// Push reports the state of the RTMP push targets (api_push.go); nil
+	// lists them as connecting.
+	Push *push.Manager
 }
 
 // Server serves HTTP. Create it with New.
@@ -55,6 +61,7 @@ type Server struct {
 	mux     *http.ServeMux
 	handler http.Handler
 	token   *http.Client
+	sec     security    // trusted proxies and the token cache (middleware.go)
 	viewers viewerCount // WebRTC and MSE viewers per channel, for max_viewers
 	hls     hlsState
 
@@ -63,6 +70,8 @@ type Server struct {
 	mu sync.Mutex
 
 	rec recordings // of save/mp4
+
+	onvif onvifState
 }
 
 // New builds the handler over the registry.
@@ -84,6 +93,7 @@ func New(reg *streams.Registry, opts Options) *Server {
 		opts:  opts,
 		mux:   http.NewServeMux(),
 		token: &http.Client{Timeout: opts.TokenTimeout},
+		sec:   newSecurity(opts.Config.Server),
 	}
 	if srv := opts.Config.Server; (srv.HTTPLogin == "") != (srv.HTTPPassword == "") {
 		slog.Warn("only one of http_login and http_password is set: Basic Auth is off, the API is open")
@@ -109,26 +119,29 @@ func (s *Server) routes() {
 
 	s.api("POST /stream/{uuid}/add", s.streamAdd)
 	s.api("POST /stream/{uuid}/edit", s.streamEdit)
-	// GET as in master; POST and DELETE as well (plan 1.4).
-	s.api("GET /stream/{uuid}/delete", s.streamDelete)
+	// GET as in master; POST and DELETE as well (plan 1.4). The GET
+	// delete and reload routes refuse a cross-site browser (csrf.go).
+	s.api("GET /stream/{uuid}/delete", s.sameSite(s.streamDelete))
 	s.api("POST /stream/{uuid}/delete", s.streamDelete)
 	s.api("DELETE /stream/{uuid}/delete", s.streamDelete)
-	s.api("GET /stream/{uuid}/reload", s.streamReload)
+	s.api("GET /stream/{uuid}/reload", s.sameSite(s.streamReload))
 	s.api("GET /stream/{uuid}/info", s.streamInfo)
 
 	s.api("POST /stream/{uuid}/channel/{channel}/add", s.channelAdd)
 	s.api("POST /stream/{uuid}/channel/{channel}/edit", s.channelEdit)
-	s.api("GET /stream/{uuid}/channel/{channel}/delete", s.channelDelete)
+	s.api("GET /stream/{uuid}/channel/{channel}/delete", s.sameSite(s.channelDelete))
 	s.api("POST /stream/{uuid}/channel/{channel}/delete", s.channelDelete)
 	s.api("DELETE /stream/{uuid}/channel/{channel}/delete", s.channelDelete)
 	s.api("GET /stream/{uuid}/channel/{channel}/codec", s.channelCodec)
-	s.api("GET /stream/{uuid}/channel/{channel}/reload", s.channelReload)
+	s.api("GET /stream/{uuid}/channel/{channel}/reload", s.sameSite(s.channelReload))
 	s.api("GET /stream/{uuid}/channel/{channel}/info", s.channelInfo)
 
 	s.video("POST /stream/{uuid}/channel/{channel}/webrtc", ProtoWebRTC, s.streamWebRTC)
 	s.video("GET /stream/{uuid}/channel/{channel}/save/mp4/fragment/{duration}", ProtoSave, s.saveMP4)
 	s.hlsRoutes()
+	s.onvifRoutes()
 	s.mseRoutes()
+	s.pushRoutes()
 
 	// Anything else is an error in the envelope as well.
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
