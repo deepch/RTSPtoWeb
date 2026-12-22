@@ -20,7 +20,22 @@ type layout struct {
 	}
 }
 
+type uiStream struct {
+	Name     string
+	Channels map[string]bool // true when a poster is available
+}
+
+// The optional APIs can be installed independently. Check their routes once
+// after registration, without making requests to a camera or a push server.
 func (s *Server) uiRoutes() {
+	available := func(method, path string) bool {
+		req, _ := http.NewRequest(method, path, nil)
+		_, pattern := s.mux.Handler(req)
+		return pattern != "" && pattern != "/"
+	}
+	onvif := available("POST", "/onvif/discover")
+	push := available("GET", "/stream/id/channel/0/push")
+
 	static := http.FileServerFS(web.Files)
 	s.static("GET /static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f, err := web.Files.Open(r.URL.Path[1:])
@@ -67,15 +82,16 @@ func (s *Server) uiRoutes() {
 					return
 				}
 			}
-			// Public pages need only names and IDs. Load settings through the authenticated API.
-			catalog := map[string]streamJSON{}
+			// Public pages need only names, IDs and poster availability. Load settings through the authenticated API.
+			catalog := map[string]uiStream{}
 			for id, st := range s.reg.Streams() {
-				item := streamJSON{Name: st.Name, Channels: map[string]channelJSON{}}
+				item := uiStream{Name: st.Name, Channels: map[string]bool{}}
 				if item.Name == "" {
 					item.Name = id
 				}
-				for ch := range st.Channels {
-					item.Channels[ch] = channelJSON{}
+				for ch, cfg := range st.Channels {
+					poster, ok := any(cfg).(interface{ HasPoster() bool })
+					item.Channels[ch] = ok && poster.HasPoster()
 				}
 				catalog[id] = item
 			}
@@ -100,6 +116,7 @@ func (s *Server) uiRoutes() {
 			}
 			var buf bytes.Buffer
 			if err := pages.ExecuteTemplate(&buf, name+".tmpl", map[string]any{
+				"onvif": onvif, "push": push,
 				"page": page, "streams": catalog, "uuid": id, "channel": ch, "query": r.URL.Query(), "options": opts,
 			}); err != nil {
 				http.Error(w, "Cannot render page", 500)
