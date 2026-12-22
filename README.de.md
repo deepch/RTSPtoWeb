@@ -21,6 +21,8 @@ IP-Kameras im Browser ansehen. Eine einzige Go-Binärdatei enthält die Oberflä
 
 ## Schnellstart
 
+[Player](docs/recovery.md) verbinden sich automatisch erneut. Automatic quality aktiviert den Streamwechsel pro Kamera.
+
 Verwende Go ab 1.26.10. Führe die Befehle im Verzeichnis dieser Version mit einer neuen lokalen Datei aus. Das Beispiel startet ohne Kamera.
 
 ```bash

@@ -1,0 +1,5 @@
+# Playback recovery and automatic quality
+
+MSE, WebRTC, HLS and LL-HLS monitor frame progress in single and comparison players, Live and Multiview. After a stall or transport failure, the player releases its transport and shows the reason and randomized retry delay. The delay grows to a maximum of 30 seconds. Retry starts immediately. Pause closes the transport and cancels pending work until Resume. An HTTP 401 or 403 requires manual retry. For native HLS and WebSockets keep the matching `HEAD /stream/{uuid}/channel/{channel}/access/{kind}` route behind the same access policy as the media route.
+
+Automatic quality is off by default. In Live or Multiview select a camera tile, open Automatic quality, choose two distinct channel IDs and click Use pair. For example, choose main 0 and sub 1. Pair preferences are local to the browser. The grid uses sub and a single, expanded or fullscreen tile uses main. A 600 ms delay avoids reopening a tile during rapid changes. On a transient failure the next attempt uses the other channel. A manual channel selection stays with its tile in a saved layout. Select Auto to use the pair again, or Disable to remove the preference.

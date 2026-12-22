@@ -65,6 +65,13 @@
   <div id="grid" class="grid" {{ if eq .page "fullscreenmulti" }}data-fill="1"{{ end }}></div>
   <section id="active-tools" aria-label="Selected tile">
     <button id="switch-camera" title="Change camera"><span id="tile-number"></span><span id="active-name" aria-live="polite"></span></button>
+    <details id="quality" hidden>
+      <summary>Automatic quality</summary>
+      <label>Main <select id="main-channel"></select></label>
+      <label>Sub <select id="sub-channel"></select></label>
+      <button id="pair">Use pair</button>
+      <button id="unpair">Disable</button>
+    </details>
     <select data-channel-select aria-label="Channel"></select>
     <span class="protocol-label">Protocol</span>
     <div id="protocols" role="group" aria-label="Protocol"></div>
@@ -127,6 +134,7 @@
         <span data-number></span>
         <button data-replace title="Replace camera"></button>
         <span data-badge-text role="status"></span>
+        <button type="button" data-pause>Pause</button>
         <button data-retry>Retry</button>
       </div>
       <button data-move aria-label="Move or edit tile" title="Drag to move or click to edit">⠿</button>

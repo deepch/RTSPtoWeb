@@ -91,6 +91,7 @@
     const rate = field(stage, 'rate');
     if (rate) rate.classList.add('hidden');
     setState(stage, 'error');
+    if (stage.matches('.tile')) field(stage, 'badge-text').textContent = message;
     log(message);
   };
 
@@ -107,7 +108,7 @@
 
   const watchLive = (video, stage) => {
     const onLive = () => {
-      if (stage.dataset.state === 'error') return;
+      if (['error', 'paused'].includes(stage.dataset.state)) return;
       setState(stage, 'live');
       stage.removeAttribute('aria-busy');
       const err = field(stage, 'error-text');
@@ -153,7 +154,7 @@
     };
   };
 
-  const startHls = (video, url, lowLatency, stage) => {
+  const startHls = (video, url, lowLatency, stage, schedule) => {
     let dead = false;
     let hls = null;
     const waiting = () => {
@@ -165,26 +166,17 @@
     video.addEventListener('waiting', waiting);
     video.addEventListener('pause', clear);
     video.addEventListener('ended', clear);
-    let retry = null;
     const stop = () => {
       dead = true;
       video.removeEventListener('waiting', waiting);
       video.removeEventListener('pause', clear);
       video.removeEventListener('ended', clear);
       clear();
-      clearTimeout(retry);
       if (hls) hls.destroy();
       hls = null;
       video.onerror = null;
       video.removeAttribute('src');
       video.load();
-    };
-    const schedule = (why) => {
-      if (dead) return;
-      clear();
-      showError(stage, why);
-      clearTimeout(retry);
-      retry = setTimeout(() => { if (!dead) open(); }, 3000);
     };
     const open = () => {
       if (dead) return;
@@ -199,7 +191,7 @@
         hls.loadSource(url);
         hls.attachMedia(video);
         hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (hls === current && data && data.fatal) schedule(data.details || 'HLS error');
+          if (hls === current && data && (data.fatal || [401,403].includes(data.response?.code))) schedule('HLS error', data.response?.code);
         });
         return;
       }
@@ -207,20 +199,19 @@
         video.src = url;
         return;
       }
-      schedule('This browser cannot play HLS');
+      queueMicrotask(() => schedule('This browser cannot play HLS', 415));
     };
     open();
     return stop;
   };
 
-  const startMse = (video, url, stage) => {
+  const startMse = (video, url, stage, schedule) => {
     let dead = false;
     let ws = null;
     let mse = null;
     let sourceBuffer = null;
     let queue = [];
     let started = false;
-    let retry = null;
     let blob, events;
     const disconnect = () => {
       events?.abort();
@@ -237,23 +228,16 @@
     };
     const stop = () => {
       dead = true;
-      clearTimeout(retry);
       disconnect();
       video.onerror = null;
       video.removeAttribute('src');
       video.load();
     };
-    const schedule = (why) => {
-      if (dead) return;
-      showError(stage, why);
-      clearTimeout(retry);
-      retry = setTimeout(() => { if (!dead) open(); }, 3000);
-    };
     const push = () => {
       if (dead || !sourceBuffer || sourceBuffer.updating) return;
       if (queue.length) {
         const packet = queue.shift();
-        try { sourceBuffer.appendBuffer(packet); } catch (err) { schedule(String(err.message || err)); return; }
+        try { sourceBuffer.appendBuffer(packet); } catch (err) { schedule('Media buffer error'); return; }
       } else {
         started = false;
       }
@@ -264,7 +248,6 @@
     };
     const open = () => {
       if (dead) return;
-      clearTimeout(retry);
       setState(stage, 'connecting');
       disconnect();
       started = false;
@@ -291,15 +274,16 @@
               sourceBuffer.mode = 'segments';
               sourceBuffer.addEventListener('updateend', push, { signal });
             } catch (err) {
-              schedule(String(err.message || err));
+              schedule('Media buffer error');
             }
             return;
           }
           if (!sourceBuffer) return;
           if (!started) {
-            try { sourceBuffer.appendBuffer(event.data); started = true; } catch (err) { schedule(String(err.message || err)); }
+            try { sourceBuffer.appendBuffer(event.data); started = true; } catch (err) { schedule('Media buffer error'); }
             return;
           }
+          if (queue.length >= 512) return schedule('Buffer full');
           queue.push(event.data);
           if (!sourceBuffer.updating) push();
         };
@@ -327,10 +311,9 @@
     signal.addEventListener('abort', done);
   });
 
-  const startWebrtc = (video, url, stage) => {
+  const startWebrtc = (video, url, stage, schedule) => {
     let dead = false;
     let pc = null;
-    let retry = null;
     let stats = null;
     let request;
     const disconnect = () => {
@@ -345,15 +328,8 @@
     };
     const stop = () => {
       dead = true;
-      clearTimeout(retry);
       clearInterval(stats);
       disconnect();
-    };
-    const schedule = (why) => {
-      if (dead) return;
-      showError(stage, why);
-      clearTimeout(retry);
-      retry = setTimeout(() => { if (!dead) open(); }, 3000);
     };
     const watchStats = (conn) => {
       clearInterval(stats);
@@ -381,7 +357,6 @@
     };
     const open = async () => {
       if (dead) return;
-      clearTimeout(retry);
       clearInterval(stats);
       disconnect();
       request = new AbortController();
@@ -415,11 +390,11 @@
         });
         const body = (await res.text()).trim();
         if (conn !== pc) return;
-        if (!res.ok) throw new Error(body || res.statusText);
+        if (!res.ok) return schedule('Signaling failed', res.status);
         await conn.setRemoteDescription({ type: 'answer', sdp: atob(body) });
         if (conn === pc) watchStats(conn);
       } catch (err) {
-        if (conn === pc) schedule(String(err.message || err).trim());
+        if (conn === pc) schedule('Negotiation failed');
       }
     };
     open();
@@ -456,21 +431,90 @@
     video.addEventListener('dblclick', () => field(stage, 'full')?.click());
   };
 
-  const attachPlayback = (stage, uuid, channel, kind) => {
+  const attachPlayback = (stage, uuid, channel, kind, alternate) => {
+    const preferred = channel;
     const video = stage.querySelector('video');
-    let stopPlayer = () => {};
+    let dispose, timer, watchdog, probe;
+    let attempts = 0;
+    let generation = 0;
     const unwatch = watchLive(video, stage);
-    const run = () => {
-      stopPlayer();
-      if (kind === 'hls' || kind === 'hlsll') stopPlayer = startHls(video, mediaURL(uuid, channel, kind), kind === 'hlsll', stage);
-      else if (kind === 'webrtc') stopPlayer = startWebrtc(video, mediaURL(uuid, channel, 'webrtc'), stage);
-      else stopPlayer = startMse(video, mediaURL(uuid, channel, 'mse'), stage);
+    const cancel = () => {
+      generation++;
+      clearTimeout(timer);
+      clearInterval(watchdog);
+      probe?.abort();
+      dispose?.();
+      dispose = null;
     };
-    bindChrome(stage, run);
-    run();
+    const run = () => {
+      cancel();
+      const id = generation;
+      stage.dataset.channelPlaying = channel;
+      const url = mediaURL(uuid, channel, kind);
+      let last = performance.now(), progress = 0, stable = last;
+      let position = 0;
+      const fail = async (reason, status) => {
+        if (generation !== id) return;
+        cancel();
+        const pending = generation;
+        showError(stage, reason);
+        if (!status) {
+          probe = new AbortController();
+          const access = new URL(url, location.href);
+          access.protocol = location.protocol;
+          access.pathname = access.pathname.replace(/(mse|webrtc|hls(ll)?\/live\/index.m3u8)$/, 'access/' + kind);
+          try {
+            status = (await fetch(access, { method: 'HEAD', cache: 'no-store',
+              signal: AbortSignal.any([probe.signal, AbortSignal.timeout(5000)]) })).status;
+          } catch {}
+        }
+        if (pending !== generation) return;
+        if (status === 415) return showError(stage, reason);
+        if (status === 401 || status === 403) return showError(stage, 'Access denied');
+        if (alternate) channel = channel === preferred ? alternate : preferred;
+        const seconds = Math.ceil((0.5 + Math.random() * 0.5) * Math.min(30, 2 ** Math.min(++attempts, 5)));
+        showError(stage, reason + ' · Retry in ' + seconds + 's');
+        timer = setTimeout(run, seconds * 1000);
+      };
+      watchdog = setInterval(() => {
+        const now = performance.now();
+        const frames = video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime;
+        if (frames !== progress && video.currentTime !== position) {
+          position = video.currentTime;
+          progress = frames;
+          last = now;
+          if (now - stable > 15000 && stage.dataset.state === 'live') attempts = 0;
+        } else {
+          stable = now;
+          if (now - last > (stage.dataset.state === 'live' ? 12000 : 35000)) fail('Playback stalled');
+        }
+      }, 1000);
+      try {
+        if (kind === 'hls' || kind === 'hlsll') dispose = startHls(video, url, kind === 'hlsll', stage, fail);
+        else if (kind === 'webrtc') dispose = startWebrtc(video, url, stage, fail);
+        else dispose = startMse(video, url, stage, fail);
+      } catch { fail('Playback unavailable'); }
+    };
+    const pause = field(stage, 'pause');
+    const restart = () => {
+      attempts = 0;
+      channel = preferred;
+      if (pause) pause.textContent = 'Pause';
+      run();
+    };
+    if (pause) pause.onclick = () => {
+      if (stage.dataset.state === 'paused') return restart();
+      cancel();
+      setState(stage, 'paused');
+      pause.textContent = 'Resume';
+    };
+    bindChrome(stage, restart);
+    if (stage.dataset.state === 'paused') pause.textContent = 'Resume';
+    else restart();
     return () => {
+      if (pause) pause.onclick = null;
       unwatch();
-      stopPlayer();
+      cancel();
       stage.removeAttribute('aria-busy');
       const retry = field(stage, 'retry');
       if (retry) retry.onclick = null;
@@ -492,12 +536,6 @@
       let stop = start();
       window.addEventListener('pagehide', () => stop());
       window.addEventListener('pageshow', event => { if (event.persisted) stop = start(); });
-    });
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) return;
-      document.querySelectorAll('[data-stage]').forEach((stage) => {
-        if (stage.dataset.state === 'error') field(stage, 'retry')?.click();
-      });
     });
   }
 

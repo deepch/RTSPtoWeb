@@ -21,6 +21,8 @@ Veja câmeras IP no navegador. Um único executável em Go inclui a interface e 
 
 ## Início rápido
 
+[Os players](docs/recovery.md) reconectam automaticamente. Automatic quality ativa a troca de fluxo por câmera.
+
 Use Go 1.26.10 ou superior. Execute na pasta desta versão com um arquivo local novo. O exemplo inicia sem câmeras.
 
 ```bash
