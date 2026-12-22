@@ -17,7 +17,6 @@ import (
 	"log/slog"
 	"maps"
 	"net/netip"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -232,7 +231,7 @@ const DefaultAddr = ":8083"
 // are not an error, they are returned as warnings so a typo does not go
 // unnoticed.
 func Load(path string) (*Config, []string, error) {
-	data, err := os.ReadFile(path)
+	data, err := ReadFile(path)
 	if err != nil {
 		return nil, nil, err
 	}

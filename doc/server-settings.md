@@ -24,3 +24,17 @@ The refactor also supports `webrtc_port` as an alternative to a range, plus `sav
 - A blank password keeps the stored value. Enter a replacement to rotate it. Remove TURN URLs before choosing **Clear saved TURN password**. The settings response reports only whether a password exists.
 - Browsers get only validated `stun:` URLs. A missing or null list retains the old browser default of `stun:stun.l.google.com:19302`. An explicit empty array disables external ICE servers on both sides. A TURN-only list leaves the browser with local candidates. Browser-side TURN would require a separate source of short-lived credentials.
 - `ice_candidates` is a list of public IP addresses for server-side host candidate rewriting behind NAT. Leave it empty for local candidates.
+
+## Encrypt configuration on disk
+
+Set `RTSPTOWEB_CONFIG_KEY` to a base64-encoded random 32-byte key in the service environment. Store the key separately in a secret manager, restrict process access and keep a recovery copy. Losing the key loses access to the file. The entire document, including camera URLs, is authenticated and encrypted with AES-256-GCM. This protects stored bytes only. Management access, backups, logs and process memory still need protection.
+
+To migrate, stop writes and use a **new, missing path** in a private directory. In a shell without tracing, with the key already supplied by your secret manager, run:
+
+```bash
+: "${RTSPTOWEB_CONFIG_KEY:?missing configuration key}"
+INITIAL="$(cat config.json)" ./rtsptoweb --config site.enc --init-config-env INITIAL --check
+INITIAL="$(cat config.json)" ./rtsptoweb --config site.enc --init-config-env INITIAL
+```
+
+After startup, verify the streams, restart with the same key and `--config site.enc` alone, and secure or remove plaintext copies under your retention policy. Bootstrap uses an environment variable subject to OS size limits. Use a directory mount for atomic edits. With the key set, existing plaintext files are rejected. With it unset, existing JSON deployments work as before and encrypted files are rejected.

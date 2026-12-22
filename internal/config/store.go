@@ -44,6 +44,10 @@ func saveJSON(path string, cfg any, allowInPlace bool) error {
 	if err := enc.Encode(cfg); err != nil {
 		return err
 	}
+	data, err := ProtectFile(buf.Bytes())
+	if err != nil {
+		return err
+	}
 	// Replace the file a symlink points to, not the symlink.
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
@@ -55,7 +59,7 @@ func saveJSON(path string, cfg any, allowInPlace bool) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp*")
 	if err != nil {
 		if allowInPlace && (errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EROFS)) {
-			return inPlace(err, path, buf.Bytes(), mode)
+			return inPlace(err, path, data, mode)
 		}
 		return err
 	}
@@ -64,12 +68,12 @@ func saveJSON(path string, cfg any, allowInPlace bool) error {
 		tmp.Close()
 		return err
 	}
-	if err := writeFile(tmp, buf.Bytes()); err != nil {
+	if err := writeFile(tmp, data); err != nil {
 		return err
 	}
 	if err := rename(tmp.Name(), path); err != nil {
 		if allowInPlace && (errors.Is(err, syscall.EBUSY) || errors.Is(err, syscall.EXDEV)) {
-			return inPlace(err, path, buf.Bytes(), mode)
+			return inPlace(err, path, data, mode)
 		}
 		return err
 	}
