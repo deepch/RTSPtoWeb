@@ -4,12 +4,12 @@
 
 ## Install
 
-This guide follows the [viewer changes](https://github.com/deepch/RTSPtoWeb/pull/645), not an image tagged latest. Fetch the refactor branch to build the integrated code.
+This guide follows master after [the dashboard and server update](https://github.com/deepch/RTSPtoWeb/pull/648). Released images may differ.
 
 ```bash
 git clone https://github.com/deepch/RTSPtoWeb
 cd RTSPtoWeb
-git fetch origin refactor
+git fetch origin master
 git switch --detach FETCH_HEAD
 CGO_ENABLED=0 go build -o rtsptoweb ./cmd/rtsptoweb
 ./rtsptoweb -help
@@ -20,6 +20,16 @@ Use Go 1.26.10 or newer. The module suggests 1.27.5. The binary includes the web
 ```bash
 ./rtsptoweb -config ../camera-config/config.json
 ```
+
+To start a container without a host configuration file, initialize a new path in a named volume. The built-in /config/config.json already exists. Use a distinct name.
+
+```bash
+CONFIG_STRING='{"server":{"http_port":":8083","http_demo":true,"ice_servers":[]},"streams":{}}' \
+docker run --rm -p 127.0.0.1:8083:8083 -v cameras:/config -e CONFIG_STRING \
+  rtsptoweb:local --config /config/site.json --init-config-env CONFIG_STRING
+```
+
+The first start validates the JSON and creates a private file. The volume must support hard links. Existing files always take precedence, so restarting preserves dashboard edits. Add `--check` to validate without writing. Environment variables can be visible in container metadata. Use a protected file for credentials.
 
 ## Command line
 

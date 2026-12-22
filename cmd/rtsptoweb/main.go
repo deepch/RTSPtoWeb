@@ -45,6 +45,7 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, start 
 		Writer:    stdout, ErrWriter: stderr, HideHelpCommand: true,
 		Flags: []cli.Flag{
 			&cli.PathFlag{Name: "config", Aliases: []string{"c"}, Value: "config.json", Usage: "Read and save configuration at FILE", TakesFile: true},
+			&cli.StringFlag{Name: "init-config-env", Usage: "Initialize a missing config file from JSON in environment variable NAME"},
 			&cli.BoolFlag{Name: "check", Usage: "Validate the configuration and exit without starting listeners or cameras"},
 			&cli.BoolFlag{Name: "debug", Usage: "Ignored for compatibility. Set server.log_level in the configuration"},
 		},
@@ -56,7 +57,7 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, start 
 			if path == "" {
 				return fmt.Errorf("config path must not be empty")
 			}
-			cfg, warnings, err := config.Load(path)
+			cfg, warnings, err := loadOrInitialize(path, c.String("init-config-env"), c.Bool("check"))
 			if err != nil {
 				return err
 			}
