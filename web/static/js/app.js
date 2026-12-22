@@ -19,38 +19,44 @@
     box.scrollTop = box.scrollHeight;
   };
 
-  const STATES = {
-    connecting: { dot: 'bg-amber-400', text: 'CONNECTING', ice: 'bg-amber-50 text-amber-700', nav: 'bg-amber-400' },
-    live: { dot: 'bg-red-500 animate-pulse', text: 'LIVE', ice: 'bg-green-50 text-green-700', nav: 'bg-green-500' },
-    error: { dot: 'bg-slate-400', text: 'OFFLINE', ice: 'bg-red-50 text-red-700', nav: 'bg-red-500' },
-  };
+  const menu = document.getElementById('menu');
+  const sidebar = document.querySelector('[data-sidebar]');
+  for (const button of [menu, sidebar]) {
+    button?.addEventListener('click', () => {
+      button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+    });
+  }
+  document.addEventListener('click', (event) => {
+    document.querySelectorAll('[data-actions][open]').forEach((item) => {
+      if (!item.contains(event.target)) item.open = false;
+    });
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    menu?.setAttribute('aria-expanded', 'false');
+    document.querySelectorAll('[data-actions]').forEach((item) => { item.open = false; });
+    document.getElementById('picker')?.classList.add('hidden');
+  });
 
-  const field = (stage, name) => stage.querySelector('[data-' + name + ']') || stage.parentElement?.querySelector('[data-' + name + ']');
+  const field = (stage, name) => stage.closest('[data-player]')?.querySelector('[data-' + name + ']');
 
   const setState = (stage, state) => {
-    const s = STATES[state];
-    if (!s) return;
+    if (state === 'connecting' && stage.dataset.state === 'error') state = 'reconnecting';
     stage.dataset.state = state;
-    const dot = stage.querySelector('[data-badge-dot]');
-    if (dot) dot.className = 'size-1.5 rounded-full ' + s.dot;
-    const text = stage.querySelector('[data-badge-text]');
-    if (text) text.textContent = s.text;
-    const ice = field(stage, 'ice');
-    if (ice) {
-      ice.className = 'rounded-md px-2 py-1 text-xs font-medium ' + s.ice;
-      if (state === 'error') ice.textContent = 'offline';
-      if (state === 'connecting') ice.textContent = 'connecting';
+    const text = field(stage, 'badge-text');
+    const label = state[0].toUpperCase() + state.slice(1);
+    if (text) text.textContent = label;
+    const card = window.frameElement?.closest('.camera-card');
+    const status = card?.querySelector('[data-preview-state]');
+    if (status) {
+      status.dataset.previewState = state;
+      status.textContent = label;
     }
-    const nav = document.getElementById('nav-dot');
-    if (nav && document.querySelectorAll('[data-stage]').length === 1) {
-      nav.className = 'size-2 shrink-0 rounded-full ' + s.nav;
-    }
+    if (state !== 'error') field(stage, 'error-text')?.classList.add('hidden');
   };
 
   const showError = (stage, message) => {
-    const title = stage.querySelector('[data-error-title]');
     const text = field(stage, 'error-text');
-    if (title) title.textContent = /maximum number of viewers/.test(message) ? 'Too many viewers' : "Can't reach the camera";
     if (text) {
       text.textContent = message;
       text.classList.remove('hidden');
@@ -76,8 +82,6 @@
     const onLive = () => {
       if (stage.dataset.state === 'error') return;
       setState(stage, 'live');
-      const ice = field(stage, 'ice');
-      if (ice && ice.textContent === 'connecting') ice.textContent = 'live';
       const err = field(stage, 'error-text');
       if (err) err.classList.add('hidden');
     };
@@ -95,13 +99,23 @@
         video.play().catch(() => {});
       }
     };
-    video.addEventListener('playing', onLive);
-    video.addEventListener('loadeddata', onLive);
+    let frame;
+    const firstFrame = () => {
+      if (!video.requestVideoFrameCallback) {
+        if (video.readyState >= 2 && video.videoWidth) onLive();
+        return;
+      }
+      if (frame) video.cancelVideoFrameCallback(frame);
+      frame = video.requestVideoFrameCallback(onLive);
+    };
+    video.addEventListener('playing', firstFrame);
+    video.addEventListener('loadeddata', firstFrame);
     video.addEventListener('resize', onResize);
     video.addEventListener('pause', onPause);
     return () => {
-      video.removeEventListener('playing', onLive);
-      video.removeEventListener('loadeddata', onLive);
+      if (frame) video.cancelVideoFrameCallback(frame);
+      video.removeEventListener('playing', firstFrame);
+      video.removeEventListener('loadeddata', firstFrame);
       video.removeEventListener('resize', onResize);
       video.removeEventListener('pause', onPause);
     };
@@ -299,8 +313,6 @@
       conn.oniceconnectionstatechange = () => {
         if (conn !== pc || dead) return;
         const st = conn.iceConnectionState;
-        const ice = field(stage, 'ice');
-        if (ice && stage.dataset.state !== 'error') ice.textContent = st;
         log('ice ' + st);
         if (st === 'failed' || st === 'disconnected') schedule('Connection ' + st);
       };
@@ -338,20 +350,21 @@
   };
 
   const bindChrome = (stage, restart) => {
+    const retry = field(stage, 'retry');
+    if (retry) retry.onclick = restart;
     if (stage.dataset.chrome) return;
     stage.dataset.chrome = '1';
     const video = stage.querySelector('video');
-    stage.querySelector('[data-retry]')?.addEventListener('click', restart);
-    stage.querySelector('[data-full]')?.addEventListener('click', () => {
+    field(stage, 'full')?.addEventListener('click', () => {
       if (document.fullscreenElement) document.exitFullscreen();
       else stage.requestFullscreen?.();
     });
-    stage.querySelector('[data-pip]')?.addEventListener('click', () => {
+    field(stage, 'pip')?.addEventListener('click', () => {
       if (document.pictureInPictureElement) document.exitPictureInPicture();
       else video.requestPictureInPicture?.().catch((err) => log('pip: ' + err.message));
     });
-    stage.querySelector('[data-snap]')?.addEventListener('click', () => saveSnap(video));
-    video.addEventListener('dblclick', () => stage.querySelector('[data-full]')?.click());
+    field(stage, 'snap')?.addEventListener('click', () => saveSnap(video));
+    video.addEventListener('dblclick', () => field(stage, 'full')?.click());
   };
 
   const attachPlayback = (stage, uuid, channel, kind) => {
@@ -387,7 +400,7 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
       document.querySelectorAll('[data-stage]').forEach((stage) => {
-        if (stage.dataset.state === 'error') stage.querySelector('[data-retry]')?.click();
+        if (stage.dataset.state === 'error') field(stage, 'retry')?.click();
       });
     });
   }
@@ -422,13 +435,13 @@
     const confirm = event.target.closest('[data-confirm-delete]');
     if (ask) {
       const caption = ask.closest('figcaption');
-      showFlex(caption.querySelector('[data-actions]'), false);
+      ask.closest('details').open = false;
       showFlex(caption.querySelector('[data-confirm]'), true);
     }
     if (cancel) {
       const caption = cancel.closest('figcaption');
       showFlex(caption.querySelector('[data-confirm]'), false);
-      showFlex(caption.querySelector('[data-actions]'), true);
+      caption.querySelector('summary').focus();
     }
     if (!confirm) return;
     const card = confirm.closest('[data-uuid]');
@@ -439,7 +452,7 @@
       card.remove();
       const left = document.querySelectorAll('#stream-grid [data-uuid]').length;
       const count = document.querySelector('[data-stream-count]');
-      if (count) count.textContent = left + (left === 1 ? ' stream' : ' streams');
+      if (count) count.textContent = String(left);
       if (!left) {
         document.getElementById('stream-grid')?.classList.add('hidden');
         const empty = document.getElementById('stream-empty');
@@ -510,12 +523,23 @@
         status.classList.remove('hidden', 'text-red-700', 'text-green-700');
         status.classList.add(ok ? 'text-green-700' : 'text-red-700');
       };
+      const submit = form.querySelector('[type=submit]');
+      if (submit.disabled) return;
       const channels = Object.create(null);
       let name = '';
       let missing = false;
       form.querySelectorAll('.channel-form').forEach((block, index) => {
         const url = block.querySelector('[name="stream-url"]').value.trim();
-        if (!url) missing = true;
+        const input = block.querySelector('[name="stream-url"]');
+        const error = block.querySelector('[data-invalid]');
+        let valid = false;
+        try {
+          const source = new URL(url);
+          valid = !!source.hostname && ['rtsp:', 'rtsps:', 'rtmp:', 'rtmps:', 'srt:', 'dvrip:'].includes(source.protocol);
+        } catch { /* Show the field error below. */ }
+        input.setAttribute('aria-invalid', String(!valid));
+        error.textContent = valid ? '' : 'Enter a valid source URL with a protocol and host.';
+        if (!valid) missing = true;
         const nameInput = block.querySelector('[name="stream-name"]');
         if (nameInput) name = nameInput.value.trim();
         if (!block.hasAttribute('data-channel')) {
@@ -531,16 +555,19 @@
         };
       });
       if (missing) {
-        show('Enter an RTSP URL for every channel.', false);
+        form.querySelector('[aria-invalid=true]').focus();
         return;
       }
 
       try {
+        submit.disabled = true;
+        show('Saving…', true);
         const path = edit ? '/stream/' + encodeURIComponent(id) + '/edit' : '/stream/' + encodeURIComponent(id) + '/add';
         const data = await api('POST', path, { name, channels });
         if (data.status !== 1) throw new Error(typeof data.payload === 'string' ? data.payload : 'Save failed');
         location.assign('/ui/stream/list');
       } catch (err) {
+        submit.disabled = false;
         show(err.message, false);
       }
     });
@@ -570,6 +597,7 @@
     const gridKey = page === 'multiview' ? 'multiviewPageGrid' : 'multiviewGrid';
     const grid = document.getElementById('grid');
     const picker = document.getElementById('picker');
+    grid.parentElement.append(picker);
     const sizeSelect = document.getElementById('grid-size');
     const typeSelect = document.getElementById('player-type');
     const stops = new Map();
@@ -612,19 +640,21 @@
       add.type = 'button';
       add.dataset.add = '';
       add.className = 'absolute inset-0 grid place-items-center text-sm text-slate-400 hover:text-white';
-      add.textContent = 'Add';
+      add.textContent = '+ Camera';
       const info = document.createElement('div');
       info.dataset.info = '';
-      info.className = 'pointer-events-none absolute bottom-2 left-2 right-16 truncate rounded-md bg-white/90 px-2 py-1 text-xs font-medium text-slate-900 opacity-0 transition group-hover:opacity-100';
-      const err = document.createElement('p');
-      err.dataset.errorText = '';
-      err.className = 'pointer-events-none absolute inset-x-2 top-2 hidden text-center font-mono text-[11px] text-red-400';
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.dataset.remove = '';
-      remove.className = 'absolute right-2 top-2 hidden rounded-md bg-white/90 px-2 py-1 text-xs font-medium text-slate-700 shadow-sm hover:bg-white';
-      remove.textContent = 'Remove';
-      cell.append(video, add, info, err, remove);
+      info.className = 'truncate';
+      const tools = document.createElement('div');
+      tools.className = 'cell-tools';
+      tools.append(info);
+      for (const [action, label] of [['retry', 'Retry'], ['replace', 'Replace'], ['remove', 'Clear']]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset[action] = '';
+        button.textContent = label;
+        tools.append(button);
+      }
+      cell.append(video, add, tools);
       return cell;
     };
 
@@ -710,13 +740,14 @@
     };
 
     const build = (count) => {
-      const size = snapSize(count, gridSizes);
+      const stack = count === 'stack';
+      const size = stack ? 4 : snapSize(count, gridSizes);
+      grid.classList.toggle('stack', stack);
       [...stops.keys()].forEach((key) => stopCell(key, false));
       grid.replaceChildren();
       applyLayout(size);
       for (let index = 0; index < size; index += 1) grid.append(makeCell(index));
-      localStorage.setItem(gridKey, String(size));
-      if (sizeSelect) sizeSelect.value = String(size);
+      if (sizeSelect) sizeSelect.value = stack ? 'stack' : String(size);
       restore();
     };
 
@@ -739,10 +770,13 @@
     const savedType = localStorage.getItem('defaultPlayer');
     if (typeSelect && savedType && [...typeSelect.options].some((option) => option.value === savedType)) typeSelect.value = savedType;
     typeSelect?.addEventListener('change', () => localStorage.setItem('defaultPlayer', typeSelect.value));
-    sizeSelect?.addEventListener('change', () => build(sizeSelect.value));
+    sizeSelect?.addEventListener('change', () => {
+      localStorage.setItem(gridKey, sizeSelect.value);
+      build(sizeSelect.value);
+    });
     document.getElementById('grid-fullscreen')?.addEventListener('click', () => {
       if (document.fullscreenElement) document.exitFullscreen();
-      else grid.requestFullscreen?.();
+      else grid.parentElement.requestFullscreen?.();
     });
     picker?.querySelector('[data-picker-close]')?.addEventListener('click', () => picker.classList.add('hidden'));
     picker?.addEventListener('click', (event) => {
@@ -753,11 +787,12 @@
       picker.classList.add('hidden');
     });
     grid.addEventListener('click', (event) => {
-      const add = event.target.closest('[data-add]');
+      const add = event.target.closest('[data-add], [data-replace]');
       const remove = event.target.closest('[data-remove]');
       if (add) {
         pickIndex = add.closest('[data-index]').dataset.index;
         picker.classList.remove('hidden');
+        picker.querySelector('button').focus();
       }
       if (remove) stopCell(remove.closest('[data-index]').dataset.index, true);
     });
@@ -768,6 +803,6 @@
       else cell.requestFullscreen?.();
     });
 
-    build(localStorage.getItem(gridKey) || grid.dataset.defaultGrid || 4);
+    build(localStorage.getItem(gridKey) || (matchMedia('(orientation: portrait)').matches ? 'stack' : grid.dataset.defaultGrid));
   }
 })();

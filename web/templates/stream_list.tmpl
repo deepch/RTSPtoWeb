@@ -1,9 +1,6 @@
 {{ template "head.tmpl" . }}
-<main class="mx-auto max-w-[96rem] px-4 py-6 sm:px-6">
-  <div class="mb-4 flex items-end justify-between gap-3">
-    <h1 class="text-lg font-semibold tracking-tight">Stream list</h1>
-    <p data-stream-count class="text-sm text-slate-500">{{ len .streams }} stream{{ if ne (len .streams) 1 }}s{{ end }}</p>
-  </div>
+<main class="cameras">
+  <h1>Cameras <span data-stream-count>{{ len .streams }}</span></h1>
   {{ template "cards.tmpl" . }}
 </main>
 {{ template "foot.tmpl" . }}

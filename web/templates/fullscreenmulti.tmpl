@@ -6,6 +6,7 @@
       Grid
       <select id="grid-size" class="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-4 focus:ring-blue-500/15">
         <option value="1">1</option>
+        <option value="stack">1 column</option>
         <option value="4">2 × 2</option>
         <option value="6">3 × 2</option>
         <option value="9">3 × 3</option>
@@ -21,6 +22,7 @@
       <select id="player-type" class="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-4 focus:ring-blue-500/15">
         <option value="mse">MSE</option>
         <option value="hls">HLS</option>
+        <option value="hlsll">LL-HLS</option>
         <option value="webrtc">WebRTC</option>
       </select>
     </label>
@@ -34,7 +36,7 @@
     <span data-index="{{ $k }}" data-uuid="{{ $v.UUID }}" data-channel="{{ $v.Channel }}" data-type="{{ $v.PlayerType }}"></span>
     {{ end }}
   </div>
-  <div class="overflow-hidden rounded-2xl bg-slate-950 p-1 shadow-sm ring-1 ring-slate-200">
+  <div class="wall">
     <div id="grid" class="grid h-[calc(100vh-8.5rem)] gap-1" data-default-grid="25" data-fill="1"></div>
   </div>
   {{ template "catalog.tmpl" . }}
