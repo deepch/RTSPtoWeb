@@ -28,6 +28,15 @@ var (
 // new file (EACCES, EROFS). Any other error, such as ENOSPC or a failed
 // write of the temporary file, is returned and path is left untouched.
 func Save(path string, cfg *Config) error {
+	return saveJSON(path, cfg, true)
+}
+
+// SaveAtomic refuses in-place writes when the filesystem cannot replace the file.
+func SaveAtomic(path string, doc map[string]json.RawMessage) error {
+	return saveJSON(path, doc, false)
+}
+
+func saveJSON(path string, cfg any, allowInPlace bool) error {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -45,7 +54,7 @@ func Save(path string, cfg *Config) error {
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp*")
 	if err != nil {
-		if errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EROFS) {
+		if allowInPlace && (errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EROFS)) {
 			return inPlace(err, path, buf.Bytes(), mode)
 		}
 		return err
@@ -59,7 +68,7 @@ func Save(path string, cfg *Config) error {
 		return err
 	}
 	if err := rename(tmp.Name(), path); err != nil {
-		if errors.Is(err, syscall.EBUSY) || errors.Is(err, syscall.EXDEV) {
+		if allowInPlace && (errors.Is(err, syscall.EBUSY) || errors.Is(err, syscall.EXDEV)) {
 			return inPlace(err, path, buf.Bytes(), mode)
 		}
 		return err

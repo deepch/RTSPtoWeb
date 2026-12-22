@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/deepch/RTSPtoWeb/internal/config"
 	"github.com/deepch/RTSPtoWeb/web"
 )
 
@@ -50,7 +51,10 @@ func (s *Server) uiRoutes() {
 		}
 		static.ServeHTTP(w, r)
 	}))
+	cs := s.opts.Config.Server
+	defaults := s.opts.Config.Effective(config.Channel{DisableAudio: true})
 	for route, page := range map[string]string{
+		"GET /ui/settings":                          "settings",
 		"GET /{$}":                                  "index",
 		"GET /pages/stream/list":                    "stream_list",
 		"GET /pages/stream/add":                     "add_stream",
@@ -116,7 +120,9 @@ func (s *Server) uiRoutes() {
 			}
 			var buf bytes.Buffer
 			if err := pages.ExecuteTemplate(&buf, name+".tmpl", map[string]any{
-				"onvif": onvif, "push": push,
+				"login": cs.HTTPLogin != "" && cs.HTTPPassword != "", "auth": cs.HTTPAuth,
+				"https": cs.HTTPS, "autoTLS": cs.HTTPSAutoTLS, "token": cs.Token.Enable,
+				"stun": browserSTUN(cs.ICEServers), "defaults": defaults, "onvif": onvif, "push": push,
 				"page": page, "streams": catalog, "uuid": id, "channel": ch, "query": r.URL.Query(), "options": opts,
 			}); err != nil {
 				http.Error(w, "Cannot render page", 500)

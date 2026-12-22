@@ -52,6 +52,12 @@ func newChannel(parent context.Context, opts Options, stream, id string, cfg con
 	cfg.Push = slices.Clone(cfg.Push)
 	c := &Channel{stream: stream, id: id, cfg: cfg, ctx: ctx, cancel: cancel, pushed: make(chan struct{})}
 	ro := opts.Relay
+	if cfg.RetrySeconds > 0 {
+		ro.RetryDelay = time.Duration(cfg.RetrySeconds) * time.Second
+	}
+	if cfg.PacketTimeoutSeconds > 0 {
+		ro.PacketTimeout = time.Duration(cfg.PacketTimeoutSeconds) * time.Second
+	}
 	dial := ro.Dial
 	ro.Dial = func(rc relay.Config) (relay.Source, error) {
 		src, err := dial(rc)

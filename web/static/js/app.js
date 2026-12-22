@@ -9,7 +9,8 @@
       node.classList.add('hidden');
     });
   }
-  const ICE = [{ urls: ['stun:stun.l.google.com:19302'] }];
+  const urls = document.body.dataset.stun.trim().split(/\s+/).filter(Boolean);
+  const ICE = urls.length ? [{ urls }] : [];
 
   const logBox = () => document.getElementById('log');
   const log = (msg) => {
@@ -514,7 +515,29 @@
     };
   }
 
-  function cameraControls(block, saved = {}) {
+  function cameraControls(block, saved = {}, channel = {}) {
+    const advanced = block.querySelector('[data-advanced]');
+    const urlField = block.querySelector('[name=stream-url]');
+    const refresh = () => {
+      const url = urlField.value.trim();
+      advanced.hidden = !!url && !/^rtsps?:/i.test(url);
+      block.querySelector('[data-tls]').hidden = !/^rtsps:/i.test(url);
+    };
+    urlField.addEventListener('input', refresh);
+    refresh();
+    const populate = (values) => {
+      advanced.querySelectorAll('input').forEach((field) => {
+        if (field.type === 'checkbox') field.checked = field.disabled || !!values[field.name];
+        else field.value = values[field.name] || '';
+      });
+    };
+    populate(channel);
+    const debug = block.querySelector('[name=debug]');
+    debug.checked = debug.disabled || !!channel.debug;
+    advanced.querySelector('button').onclick = () => {
+      populate({});
+      if (!debug.disabled) debug.checked = false;
+    };
     const box = block.querySelector('[data-camera]');
     if (!box) return;
     const source = block.querySelector('[data-source]');
@@ -556,6 +579,7 @@
         url.password = password;
         input.type = password ? 'password' : 'text';
         input.value = url.href;
+        input.dispatchEvent(new Event('input'));
         input.setAttribute('aria-invalid', 'false');
         block.querySelector('[data-invalid]').textContent = '';
         note.textContent = 'Source URL updated. Save the stream to apply.';
@@ -681,8 +705,7 @@
           block.querySelector('legend').textContent = 'Channel ' + key;
           block.querySelector('[name="stream-url"]').value = channel.url || '';
           block.querySelector('[name="stream-ondemand"]').value = channel.on_demand ? '1' : '0';
-          block.querySelector('[name="debug"]').checked = !!channel.debug;
-          cameraControls(block, channel.onvif);
+          cameraControls(block, channel.onvif, channel);
           pushControls(block);
           const { status, viewers, bitrate, last_error, push, ...config } = channel;
           settings.set(block, config);
@@ -710,6 +733,13 @@
       };
       const submit = form.querySelector('[type=submit]');
       if (submit.disabled) return;
+      for (const field of form.querySelectorAll('[data-advanced]:not([hidden]) input')) {
+        if (!field.checkValidity()) {
+          field.closest('details').open = true;
+          field.reportValidity();
+          return;
+        }
+      }
       const channels = Object.create(null);
       let name = '';
       let missing = false;
@@ -736,8 +766,16 @@
           ...settings.get(block),
           url,
           on_demand: block.querySelector('[name="stream-ondemand"]').value !== '0',
-          debug: block.querySelector('[name="debug"]').checked,
         };
+        const advanced = block.querySelector('[data-advanced]');
+        if (!advanced.hidden) {
+          const config = channels[block.dataset.channel];
+          advanced.querySelectorAll('input:enabled').forEach((field) => {
+            config[field.name] = field.type === 'checkbox' ? field.checked : Number(field.value);
+          });
+        }
+        const debug = block.querySelector('[name=debug]');
+        if (!debug.disabled) channels[block.dataset.channel].debug = debug.checked;
         const box = block.querySelector('[data-camera]');
         if (box && !box.hidden) {
           const camera = credentials(box);

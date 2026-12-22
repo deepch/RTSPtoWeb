@@ -20,6 +20,9 @@ type streamJSON struct {
 }
 
 type channelJSON struct {
+	RetrySeconds         int `json:"retry_seconds,omitempty"`
+	PacketTimeoutSeconds int `json:"packet_timeout_seconds,omitempty"`
+
 	Name               string `json:"name,omitempty"`
 	URL                string `json:"url,omitempty"`
 	OnDemand           bool   `json:"on_demand,omitempty"`
@@ -49,6 +52,9 @@ type channelInfo struct {
 // configured, without channel_defaults, as the client sent it.
 func (s *Server) channelOut(streamID, id string, cfg config.Channel, info bool) channelJSON {
 	out := channelJSON{
+		RetrySeconds:         cfg.RetrySeconds,
+		PacketTimeoutSeconds: cfg.PacketTimeoutSeconds,
+
 		Name:               cfg.Name,
 		URL:                maskURL(cfg.URL),
 		OnDemand:           cfg.OnDemand,
@@ -277,6 +283,9 @@ func (s *Server) save() error {
 		return nil
 	}
 	cfg := *s.opts.Config
+	if s.pending != nil {
+		cfg.Server = *s.pending
+	}
 	cfg.Streams = s.reg.Streams()
 	return config.Save(s.opts.ConfigPath, &cfg)
 }

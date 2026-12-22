@@ -52,7 +52,7 @@ type Server struct {
 	// LogLevel is one of trace, debug, info, warn, warning, error, fatal,
 	// panic (the logrus names used by master). Empty means info.
 	LogLevel string `json:"log_level"`
-	// ICEServers are STUN/TURN URLs used by the server and sent to the player.
+	// ICEServers are server STUN/TURN URLs. Only STUN is shared with the player.
 	ICEServers    []string `json:"ice_servers"`
 	ICEUsername   string   `json:"ice_username"`
 	ICECredential string   `json:"ice_credential"`
@@ -199,6 +199,10 @@ type Stream struct {
 // (DisableAudio is its opposite) and "insecure_skip_verify" (InsecureTLS),
 // see legacy.go.
 type Channel struct {
+	// Zero inherits channel_defaults, then the vdk relay defaults.
+	RetrySeconds         int
+	PacketTimeoutSeconds int
+
 	Name     string
 	URL      string // rtsp://, rtsps://, srt://, rtmp://, dvrip://
 	OnDemand bool   // connect only while somebody watches
@@ -314,6 +318,9 @@ func (c *Config) CheckChannel(streamID, id string, ch Channel) error {
 	if ch.ONVIF != nil && !validONVIFHost(ch.ONVIF.Host) {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q: onvif host must be a host[:port] or an http(s) URL without user information", streamID, id))
 	}
+	if ch.RetrySeconds < 0 || ch.RetrySeconds > 3600 || ch.PacketTimeoutSeconds < 0 || ch.PacketTimeoutSeconds > 3600 {
+		errs = append(errs, fmt.Errorf("config: stream %q channel %q: retry and packet timeout must be 0 to 3600 seconds", streamID, id))
+	}
 	if ch.MaxViewers < 0 {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q: max_viewers must not be negative", streamID, id))
 	}
@@ -344,6 +351,12 @@ func (c *Config) Effective(ch Channel) Channel {
 	}
 	if ch.URL == "" {
 		ch.URL = d.URL
+	}
+	if ch.RetrySeconds == 0 {
+		ch.RetrySeconds = d.RetrySeconds
+	}
+	if ch.PacketTimeoutSeconds == 0 {
+		ch.PacketTimeoutSeconds = d.PacketTimeoutSeconds
 	}
 	if ch.MaxViewers == 0 {
 		ch.MaxViewers = d.MaxViewers

@@ -67,7 +67,8 @@ type Server struct {
 
 	// mu orders the changes and their saves, so config.json always holds
 	// the last change.
-	mu sync.Mutex
+	mu      sync.Mutex
+	pending *config.Server // persisted settings for the next start, guarded by mu
 
 	rec recordings // of save/mp4
 
@@ -113,6 +114,8 @@ func New(reg *streams.Registry, opts Options) *Server {
 // routes registers the management API of master. Every route is behind
 // Basic Auth when http_login and http_password are set.
 func (s *Server) routes() {
+	s.api("GET /server/settings", s.serverSettings)
+	s.api("POST /server/settings", s.serverSettings)
 	s.api("GET /streams", s.streamsList)
 	s.api("POST /streams/multi/control/add", s.streamsMultiAdd)
 	s.api("POST /streams/multi/control/delete", s.streamsMultiDelete)
