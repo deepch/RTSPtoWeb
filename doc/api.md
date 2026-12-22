@@ -23,6 +23,17 @@ curl -fsS "$channel/hlsll/live/index.m3u8"
 
 The add response is `{"status":1,"payload":"success"}`. The list payload maps stream IDs to objects. Channel status 1 means the source is online. Info adds viewers, bitrate and last_error. On-demand sources may still be idle at the first info request.
 
+## Finish a classic HLS presentation
+
+Once the regular HLS playlist is playing, an administrator can end it for **all** its viewers.
+
+```bash
+curl -fsS -H 'Content-Type: application/json' -d '{}' "$channel/hls/end"
+curl -fsS "$channel/hls/live/index.m3u8"
+```
+
+The final window of complete segments includes `#EXT-X-ENDLIST`. It stays readable for the HLS idle timeout (30 seconds by default). Allow players to drain before deleting or editing the channel, which discards the window immediately. After expiry another playlist request starts a new session if the channel still exists. A missing session returns 404 and a warming playlist returns 503. LL-HLS, WebRTC and MSE continue independently.
+
 ## Streams and channels
 
 Use `S=/stream/{uuid}` and `C=/stream/{uuid}/channel/{channel}`. Substitute the actual path for each letter.
