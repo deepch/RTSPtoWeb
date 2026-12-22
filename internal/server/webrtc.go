@@ -241,6 +241,9 @@ func webrtcFail(w http.ResponseWriter, r *http.Request, err error) {
 // connect negotiates WebRTC for one viewer and starts feeding it. It
 // returns the base64 SDP answer.
 func (s *Server) connect(ctx context.Context, ch *streams.Channel, offer64 string) (string, error) {
+	return s.negotiate(ctx, ch, offer64, nil)
+}
+func (s *Server) negotiate(ctx context.Context, ch *streams.Channel, offer64 string, session *whepSession) (string, error) {
 	if offer64 == "" {
 		return "", badRequest{errBadOffer}
 	}
@@ -266,7 +269,7 @@ func (s *Server) connect(ctx context.Context, ch *streams.Channel, offer64 strin
 		newMuxer = func(o webrtc.Options) Muxer { return webrtc.NewMuxer(o) }
 	}
 	cs := s.opts.Config.Server
-	m := newMuxer(webrtc.Options{
+	opts := webrtc.Options{
 		ICEServers:    cs.ICEServers,
 		ICEUsername:   cs.ICEUsername,
 		ICECredential: cs.ICECredential,
@@ -274,7 +277,11 @@ func (s *Server) connect(ctx context.Context, ch *streams.Channel, offer64 strin
 		PortMin:       cs.WebRTCPortMin,
 		PortMax:       cs.WebRTCPortMax,
 		Configure:     s.configureICE,
-	})
+	}
+	if session != nil {
+		opts.GatherTimeout = 10 * time.Second
+	}
+	m := newMuxer(opts)
 	answer, err := m.WriteHeader(codecs, offer64)
 	if err != nil {
 		m.Close()
@@ -283,7 +290,14 @@ func (s *Server) connect(ctx context.Context, ch *streams.Channel, offer64 strin
 		slog.Info("webrtc: bad SDP offer", "channel", ch.Stream()+"/"+ch.ID())
 		return "", badRequest{errBadOffer}
 	}
+	if session != nil {
+		session.peer = m
+		s.whep.Store(session.id, session)
+	}
 	go func() {
+		if session != nil {
+			defer s.whep.Delete(session.id)
+		}
 		defer s.viewers.release(ch)
 		s.serve(ch, m, codecs)
 	}()
