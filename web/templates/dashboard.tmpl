@@ -1,0 +1,13 @@
+{{ template "head.tmpl" . }}
+<main class="camera-form">
+  <h1>Dashboard</h1>
+  <p role="status"></p>
+  <div style="overflow:auto">
+    <table style="white-space:nowrap;text-align:left;border-spacing:1em;border-collapse:separate">
+      <thead><tr><th>Camera</th><th>Channel</th><th>State</th><th>FPS</th><th>kb/s</th><th>Codecs</th><th>Viewers</th><th>Uptime (s)</th><th>Errors</th><th>Reconnects</th><th>Dial (ms)</th><th>Packet age (ms)</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</main>
+<script src="/static/js/dashboard.js"></script>
+{{ template "foot.tmpl" . }}

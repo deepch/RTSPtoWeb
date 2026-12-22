@@ -43,6 +43,8 @@ docker run --rm --network host --user "$(id -u):$(id -g)" \
 
 ## Funktionsweise
 
+[Das Dashboard](docs/dashboard.md) zeigt Kamerastatistiken, ohne inaktive Quellen zu starten.
+
 Pro aktivem Kanal teilen sich die Zuschauer eine Verbindung zur Quelle. Mit `on_demand` startet der erste Zuschauer die Verbindung. Sonst hält der Server sie offen.
 
 ```mermaid
