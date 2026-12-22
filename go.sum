@@ -6,8 +6,8 @@ github.com/datarhei/gosrt v0.14.0 h1:SDj+hBtiaUf3fRsz7ZK0nQenAnfTSo5GLopKd9YyI5k
 github.com/datarhei/gosrt v0.14.0/go.mod h1:KcSQcBYo0njTRDAXDRsUv+3/oFes5CiNE/b5Nkb24EY=
 github.com/deepch/onvif v0.3.1-0.20261209003057-f3212ff12130 h1:gBMivKvAnnXhxoleiiEb5aTBjroaqrTyrhxFrzv9rj0=
 github.com/deepch/onvif v0.3.1-0.20261209003057-f3212ff12130/go.mod h1:bkPfF/3kJiVlxDnRplC808rxQUaOYvISJk0fzvjaeYo=
-github.com/deepch/vdk v0.0.36-0.20261222140111-a46f19de66ab h1:indFlpeRRKX0Qw3kVEVUHc+U8jGN6GOzh1rKOTJWOEo=
-github.com/deepch/vdk v0.0.36-0.20261222140111-a46f19de66ab/go.mod h1:nElnuh4rttJCL06LuAD3rvwNd34GGiu9SMOqQ0klNMc=
+github.com/deepch/vdk v0.0.36-0.20261218040832-95c3d222a216 h1:P7d+Gvyh+A8bIZGYhtnAx2kK4u48D2k/7231yzk2Vgo=
+github.com/deepch/vdk v0.0.36-0.20261218040832-95c3d222a216/go.mod h1:nElnuh4rttJCL06LuAD3rvwNd34GGiu9SMOqQ0klNMc=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
 github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
 github.com/pion/datachannel v1.6.4 h1:yFynqnFQ2Z+R01+kJmcU6SAMemRst972ZjKJVtb8/4Y=
