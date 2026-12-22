@@ -44,6 +44,10 @@ header { background:var(--panel); border-bottom:1px solid var(--line); position:
 #menu { display:none; }
 main { padding:16px; margin:0; }
 main > h1, .wall + h1, .camera-form h1 { font-size:22px; font-weight:650; }
+.cameras:has(#camera-sort) { display:grid; grid-template-columns:1fr auto; align-items:start; column-gap:8px; }
+.cameras:has(#camera-sort) > :is(#stream-grid, #stream-empty) { grid-column:1/-1; }
+.cameras:has(#camera-sort) h1 { display:flex; align-items:center; min-height:44px; }
+#camera-sort { background:var(--panel); color:var(--label); cursor:pointer; }
 .cameras h1 { margin-bottom:16px; }
 [data-stream-count] { color:var(--muted); font-size:14px; margin-left:6px; }
 #stream-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); align-items:start; }

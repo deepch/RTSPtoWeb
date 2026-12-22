@@ -90,6 +90,10 @@ For a camera that expires idle sessions after 10 seconds, set **RTSP keep-alive*
 
 WebRTC closes video sessions after 30 seconds without supported video packets, even if audio continues. To detect missing keyframes, set `webrtc_keyframe_seconds` to 1–120 seconds, comfortably longer than the source GOP. This replaces the video timeout with a keyframe deadline. Zero inherits the channel default, otherwise keyframe monitoring stays off. Audio-only streams still use packet activity.
 
+## Camera order
+
+With two or more cameras, use the selector in **Cameras** to sort by ID or by name. Names use natural ordering, so Camera 2 precedes Camera 10. The browser remembers this choice for the current origin. Multiview tile positions are independent. In Live, use Edit to arrange the cameras and save a named layout for later use.
+
 ## Audio
 
 Set `"audio":true` on the source channel. For WebRTC use G.711 μ-law (PCMU), G.711 A-law (PCMA) or Opus. The browser must negotiate both audio and video. The [example](../docs/examples/webrtc/main.js) requests one receive-only transceiver for each and combines incoming tracks into one MediaStream. It starts muted for autoplay. Use the player controls to unmute.
