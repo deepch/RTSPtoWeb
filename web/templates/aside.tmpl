@@ -13,7 +13,7 @@
     {{ range $id, $stream := .streams }}
       {{ range $ch, $c := $stream.Channels }}
       {{ $on := and (eq $id $uuid) (eq $ch $channel) }}
-      <a href="{{ printf "/ui/player/%s/%s/%s" $kind $id $ch }}"
+      <a {{ if $on }}aria-current="page"{{ end }} href="{{ printf "/ui/player/%s/%s/%s" $kind $id $ch }}"
          class="flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 transition {{ if $on }}bg-white font-medium text-slate-900 shadow-sm ring-1 ring-slate-200{{ else }}text-slate-500 hover:bg-white hover:text-slate-900{{ end }}">
         <span class="truncate">{{ $stream.Name }}{{ if gt (len $stream.Channels) 1 }} · {{ $ch }}{{ end }}</span>
       </a>
@@ -21,7 +21,7 @@
     {{ end }}
   </nav>
   {{ if gt (len .streams) 1 }}
-  <a href="/" class="mt-3 hidden items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-500 transition hover:bg-white hover:text-slate-900 lg:flex">
+  <a href="/ui/stream/list" class="mt-3 hidden items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-500 transition hover:bg-white hover:text-slate-900 lg:flex">
     <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
     All cameras
   </a>

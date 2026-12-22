@@ -2,6 +2,10 @@
 <main class="watch">
   {{ template "aside.tmpl" . }}
   <section class="comparison">
+    <div class="player-heading" data-embed-hide>
+      <h1 class="truncate">Compare players</h1>
+      <a href="/ui/player/mse/{{ .uuid }}/{{ .channel }}">Single player</a>
+    </div>
     <figure data-player>
       <div data-stage data-kind="hls" data-state="connecting"><video autoplay muted playsinline></video></div>
       <figcaption class="caption">
