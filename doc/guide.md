@@ -98,7 +98,7 @@ With two or more cameras, use the selector in **Cameras** to sort by ID or by na
 
 Set `"audio":true` on the source channel. For WebRTC use G.711 μ-law (PCMU), G.711 A-law (PCMA) or Opus. The browser must negotiate both audio and video. The [example](../docs/examples/webrtc/main.js) requests one receive-only transceiver for each and combines incoming tracks into one MediaStream. It starts muted for autoplay. Use the player controls to unmute.
 
-For HLS use a camera profile with AAC. A camera offering only AAC will not supply WebRTC audio through this relay. If available, use different camera profiles for different player types. Check the source track list at `/stream/gate/channel/0/codec` before troubleshooting browser playback.
+For MSE, HLS and LL-HLS use a camera profile with AAC. To check decoding with Chrome and Playwright, run `node test/ui/aac.cjs` against gate/0 carrying H.264 and AAC. A camera offering only AAC will not supply WebRTC audio through this relay. If available, use different camera profiles for different player types. Check the source track list at `/stream/gate/channel/0/codec` before troubleshooting browser playback.
 
 ## Viewing
 
