@@ -266,8 +266,7 @@ func (r *Registry) startChannel(streamID, channelID string, cfg config.Channel) 
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
-		<-c.Done()
-		c.hub.Wait()
+		c.wait()
 	}()
 	if r.opts.Output != nil {
 		r.wg.Add(1)
