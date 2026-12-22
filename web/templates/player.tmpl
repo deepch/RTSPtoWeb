@@ -4,13 +4,17 @@
 {{ if eq .page "play_hls" }}{{ $label = "HLS" }}{{ $kind = "hls" }}{{ end }}
 {{ if eq .page "play_hlsll" }}{{ $label = "LL-HLS" }}{{ $kind = "hlsll" }}{{ end }}
 {{ if eq .page "play_webrtc" }}{{ $label = "WebRTC" }}{{ $kind = "webrtc" }}{{ end }}
+<div class="player-heading" data-embed-hide>
+  <h1 class="truncate">{{ $stream.Name }}</h1>
+  <a href="/ui/stream/edit/{{ .uuid }}">Edit camera</a>
+</div>
 <div data-player>
   <div id="stage" data-stage data-kind="{{ $kind }}" data-state="connecting">
     <video autoplay muted playsinline></video>
   </div>
   <div class="player-caption" data-embed-hide>
     <div>
-      <h1 class="truncate font-semibold">{{ $stream.Name }}</h1>
+      <div class="camera-name truncate font-semibold">{{ $stream.Name }}</div>
       <div class="meta">Channel {{ .channel }} · {{ $label }} <span data-res></span> <span data-rate></span></div>
     </div>
     <div class="tools">

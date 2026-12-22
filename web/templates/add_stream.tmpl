@@ -1,5 +1,5 @@
 {{ template "head.tmpl" . }}
-<main class="mx-auto camera-form px-4 py-6 sm:px-6">
+<main class="camera-form">
   <h1 class="text-lg font-semibold tracking-tight">{{ if .uuid }}Edit{{ else }}Add{{ end }} camera</h1>
   <p class="mt-1 text-sm text-slate-500">On demand connects when a viewer starts playback. Persistent keeps the source connected.</p>
   <form novalidate id="stream-form" {{ if .uuid }}inert{{ end }} class="mt-4 space-y-4">
@@ -60,9 +60,9 @@
       {{ template "controls.tmpl" . }}
       </fieldset>
     </template>
-    <div class="flex flex-wrap gap-2">
-      <button type="button" id="add-channel" class="h-10 rounded-lg bg-white px-4 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200 transition hover:bg-slate-50">Add channel</button>
-      <button type="submit" class="h-10 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/30 active:scale-[0.98]">Save camera</button>
+    <div class="form-actions">
+      <button type="submit" class="primary">Save camera</button>
+      <button type="button" id="add-channel">Add channel</button>
     </div>
     <p id="form-status" class="hidden text-sm" role="status"></p>
   </form>
