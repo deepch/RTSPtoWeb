@@ -55,6 +55,7 @@ func (s *Server) onvifRoutes() {
 	s.api("POST /onvif/discover", s.onvifDiscover)
 	s.api("POST /onvif/profiles", s.onvifProfiles)
 	s.video("GET /stream/{uuid}/channel/{channel}/poster.jpg", ProtoPoster, s.poster)
+	s.video("GET /stream/{uuid}/channel/{channel}/snapshot.jpg", ProtoPoster, s.snapshot)
 }
 
 // onvifDiscover is POST /onvif/discover: the cameras on the LAN. The body

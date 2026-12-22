@@ -164,3 +164,13 @@ curl -fsS -X DELETE "$base/client/delete/$id"
 ```
 
 Disconnecting one session leaves the channel running. A player with automatic retry can reconnect under a new ID. Revoke authorization separately to block future access. For channel health and subscriber counts including internal consumers, use the channel info endpoint.
+
+## JPEG without ONVIF
+
+For H.264 or HEVC, set `RTSPTOWEB_SNAPSHOT_FFMPEG` to an absolute path to a trusted, patched FFmpeg executable on the server and restart. This is optional and disabled by default. The stock container does not include FFmpeg. Use a restricted service account and enable video authorization before exposing the route.
+
+```bash
+curl -fsS "$channel/snapshot.jpg" -o frame.jpg
+```
+
+The endpoint uses the same `poster` token permission and concurrency limit as ONVIF stills. It decodes one available keyframe from the relay with a 12-second deadline and an 8 MiB JPEG limit. A cached GOP may supply an earlier frame. The decoder receives compressed media through stdin without camera URLs or inherited credentials. For the exact frame currently displayed use the standalone player's snapshot button.
