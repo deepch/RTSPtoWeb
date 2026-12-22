@@ -39,3 +39,21 @@
     <button type="button" data-expand aria-pressed="false">Expand</button>
   </nav>
 </div>
+{{ if index $stream.Channels .channel }}
+<details id="ptz" data-embed-hide>
+  <summary>PTZ controls</summary>
+  <label>Profile <select></select></label>
+  <fieldset disabled style="touch-action:none">
+    <button data-motion="left">← Left</button>
+    <button data-motion="up">↑ Up</button>
+    <button data-motion="down">↓ Down</button>
+    <button data-motion="right">→ Right</button>
+    <button data-motion="in">Zoom +</button>
+    <button data-motion="out">Zoom −</button>
+    <button data-stop>Stop</button>
+  </fieldset>
+  <div data-presets></div>
+  <span role="status"></span>
+</details>
+<script src="/static/js/ptz.js"></script>
+{{ end }}

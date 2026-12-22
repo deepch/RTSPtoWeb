@@ -51,6 +51,7 @@ type onvifState struct {
 }
 
 func (s *Server) onvifRoutes() {
+	s.api("POST /stream/{uuid}/channel/{channel}/ptz", s.controlCamera)
 	s.onvif.posters = make(chan struct{}, maxPosters)
 	s.api("POST /onvif/discover", s.onvifDiscover)
 	s.api("POST /onvif/profiles", s.onvifProfiles)

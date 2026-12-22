@@ -149,7 +149,11 @@ func (c *Cam) answer(op string) (string, bool) {
 		svc := func(ns, url string) string {
 			return `<tds:Service><tds:Namespace>` + ns + `</tds:Namespace><tds:XAddr>` + url + `</tds:XAddr><tds:Version><tt:Major>2</tt:Major><tt:Minor>0</tt:Minor></tds:Version></tds:Service>`
 		}
-		return `<tds:GetServicesResponse>` + svc(nsDevice, base+"/onvif/device_service") + svc(nsMedia2, media+"/onvif/media2") + `</tds:GetServicesResponse>`, true
+		return `<tds:GetServicesResponse>` + svc(nsDevice, base+"/onvif/device_service") + svc(nsMedia2, media+"/onvif/media2") + svc("http://www.onvif.org/ver20/ptz/wsdl", base+"/ptz") + `</tds:GetServicesResponse>`, true
+	case "ContinuousMove", "GotoPreset", "Stop":
+		return `<` + op + `Response xmlns="http://www.onvif.org/ver20/ptz/wsdl"/>`, true
+	case "GetPresets":
+		return `<GetPresetsResponse xmlns="http://www.onvif.org/ver20/ptz/wsdl"><Preset token="1"><tt:Name>Home</tt:Name></Preset></GetPresetsResponse>`, true
 	case "GetCapabilities":
 		return `<tds:GetCapabilitiesResponse><tds:Capabilities><tt:Device><tt:XAddr>` + base + `/onvif/device_service</tt:XAddr></tt:Device></tds:Capabilities></tds:GetCapabilitiesResponse>`, true
 	case "GetProfiles":
