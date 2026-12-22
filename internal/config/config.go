@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -156,22 +155,12 @@ type Channel struct {
 	DisableAudio bool
 	// InsecureTLS accepts any certificate for rtsps:// (self-signed cameras).
 	InsecureTLS bool
+	// ONVIF is the camera's ONVIF device, used for the poster. Optional.
+	ONVIF *ONVIF
 	// UDP asks the camera for RTP over UDP instead of TCP.
 	UDP bool
 	// MaxViewers limits the browsers watching at once; 0 is no limit.
 	MaxViewers int
-	// ONVIF is the camera's ONVIF device, used for the poster. Optional.
-	ONVIF *ONVIF
-}
-
-// ONVIF is the "onvif" section of a channel (stage 10). The password is
-// stored as is; the API masks it like a camera password.
-type ONVIF struct {
-	// Host is the camera, "192.168.1.10", "192.168.1.10:8080" or the
-	// device service URL "http://192.168.1.10/onvif/device_service".
-	Host     string `json:"host"`
-	User     string `json:"user,omitempty"`
-	Password string `json:"password,omitempty"`
 }
 
 // DefaultAddr is used when no listen address is configured.
@@ -259,11 +248,11 @@ func (c *Config) CheckChannel(streamID, id string, ch Channel) error {
 	if strings.TrimSpace(ch.URL) == "" {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q has no url", streamID, id))
 	}
-	if ch.MaxViewers < 0 {
-		errs = append(errs, fmt.Errorf("config: stream %q channel %q: max_viewers must not be negative", streamID, id))
-	}
 	if ch.ONVIF != nil && !validONVIFHost(ch.ONVIF.Host) {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q: onvif host must be a host[:port] or an http(s) URL without user information", streamID, id))
+	}
+	if ch.MaxViewers < 0 {
+		errs = append(errs, fmt.Errorf("config: stream %q channel %q: max_viewers must not be negative", streamID, id))
 	}
 	return errors.Join(errs...)
 }
@@ -295,19 +284,6 @@ func (c *Config) Effective(ch Channel) Channel {
 	ch.UDP = ch.UDP || d.UDP
 	ch.DisableAudio = ch.DisableAudio && d.DisableAudio
 	return ch
-}
-
-// validONVIFHost accepts what internal/onvif DeviceEndpoint accepts.
-func validONVIFHost(h string) bool {
-	h = strings.TrimSpace(h)
-	if h == "" || strings.ContainsAny(h, " \t\r\n") {
-		return false
-	}
-	if strings.Contains(h, "://") {
-		u, err := url.Parse(h)
-		return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil
-	}
-	return !strings.ContainsAny(h, "/?#@\\")
 }
 
 // NormalizeAddr turns "8083" into ":8083" and "" into DefaultAddr.

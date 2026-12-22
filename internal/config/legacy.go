@@ -45,8 +45,8 @@ type fileChannel struct {
 	InsecureSkipVerify bool   `json:"insecure_skip_verify,omitempty"`
 	Audio              bool   `json:"audio,omitempty"`
 	UDP                bool   `json:"udp,omitempty"`
-	MaxViewers         int    `json:"max_viewers,omitempty"`
 	ONVIF              *ONVIF `json:"onvif,omitempty"`
+	MaxViewers         int    `json:"max_viewers,omitempty"`
 }
 
 // MarshalJSON writes the master keys. Like Save, it leaves & < > in URLs
@@ -63,8 +63,8 @@ func (c Channel) MarshalJSON() ([]byte, error) {
 		InsecureSkipVerify: c.InsecureTLS,
 		Audio:              !c.DisableAudio,
 		UDP:                c.UDP,
-		MaxViewers:         c.MaxViewers,
 		ONVIF:              c.ONVIF,
+		MaxViewers:         c.MaxViewers,
 	})
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), err
 }
@@ -84,8 +84,8 @@ func (c *Channel) UnmarshalJSON(data []byte) error {
 		InsecureTLS:  f.InsecureSkipVerify,
 		DisableAudio: !f.Audio,
 		UDP:          f.UDP,
-		MaxViewers:   f.MaxViewers,
 		ONVIF:        f.ONVIF,
+		MaxViewers:   f.MaxViewers,
 	}
 	return nil
 }

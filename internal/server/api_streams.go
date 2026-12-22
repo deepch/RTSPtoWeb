@@ -138,14 +138,14 @@ func (s *Server) streamEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		for n, ch := range st.Channels {
 			if o, ok := old.Channels[n]; ok {
+				if err := keepONVIF(&ch, o); err != nil {
+					return badRequest{fmt.Errorf("channel %q: %w", n, err)}
+				}
 				url, err := keepPassword(ch.URL, o.URL)
 				if err != nil {
 					return badRequest{fmt.Errorf("channel %q: %w", n, err)}
 				}
 				ch.URL = url
-				if err := keepONVIF(&ch, o); err != nil {
-					return badRequest{fmt.Errorf("channel %q: %w", n, err)}
-				}
 				st.Channels[n] = ch
 			}
 		}

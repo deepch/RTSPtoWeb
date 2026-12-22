@@ -44,10 +44,10 @@ type Options struct {
 	// BeforeMP4Trailer, when set, is called by a save/mp4 recording just
 	// before it writes the MP4 index. Tests use it to hold a recording.
 	BeforeMP4Trailer func()
-	// HLS configures HLS and LL-HLS (hls.go).
-	HLS HLSOptions
 	// ONVIF configures discovery, profiles and posters (onvif.go).
 	ONVIF ONVIFOptions
+	// HLS configures HLS and LL-HLS (hls.go).
+	HLS HLSOptions
 }
 
 // Server serves HTTP. Create it with New.
@@ -128,8 +128,8 @@ func (s *Server) routes() {
 	s.video("POST /stream/{uuid}/channel/{channel}/webrtc", ProtoWebRTC, s.streamWebRTC)
 	s.video("GET /stream/{uuid}/channel/{channel}/save/mp4/fragment/{duration}", ProtoSave, s.saveMP4)
 	s.hlsRoutes()
-	s.mseRoutes()
 	s.onvifRoutes()
+	s.mseRoutes()
 
 	// Anything else is an error in the envelope as well.
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
