@@ -141,3 +141,15 @@ headers (curl, scripts, Home Assistant) work as in master.
 ## Runnable examples
 
 After creating the gate stream above, open the local HTML files for [MSE](../docs/examples/mse/index.html), [WebRTC](../docs/examples/webrtc/index.html), [HLS](../docs/examples/hls/index.html) or [LL-HLS](../docs/examples/hlsll/index.html). They assume a local server with the UI enabled, default cross-origin policy and no viewer token. The playlist examples load the bundled HLS library from the server. For production use same-origin URLs and configure viewer authorization.
+
+## Viewer sessions
+
+Use management authentication for both calls. Protect the management API before exposing it. Each MSE WebSocket and negotiated WebRTC peer gets a temporary ID, including peers waiting for ICE. The response contains only `id`, `stream`, `channel` and `mode` (MSE or WEBRTC). HLS requests are stateless and RTSP is an input.
+
+```bash
+curl -fsS "$base/clients"
+# Use one ID from the response
+curl -fsS -X DELETE "$base/client/delete/$id"
+```
+
+Disconnecting one session leaves the channel running. A player with automatic retry can reconnect under a new ID. Revoke authorization separately to block future access. For channel health and subscriber counts including internal consumers, use the channel info endpoint.

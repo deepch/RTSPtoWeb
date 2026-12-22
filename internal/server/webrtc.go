@@ -305,8 +305,14 @@ func hasTracks(codecs []av.CodecData) bool {
 // GOP then starts the picture at once (issue #565). The viewer stops with
 // the peer or with the channel (deleted, edited, shutdown).
 func (s *Server) serve(ch *streams.Channel, m Muxer, codecs []av.CodecData) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer s.clients.track(ch, "WEBRTC", cancel)()
 	name := ch.Stream() + "/" + ch.ID()
 	select {
+	case <-ctx.Done():
+		m.Close()
+		return
 	case <-m.Connected():
 	case <-m.Done():
 		m.Close()
@@ -321,8 +327,6 @@ func (s *Server) serve(ch *streams.Channel, m Muxer, codecs []av.CodecData) {
 		m.Close()
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	go func() {
 		select {
 		case <-ch.Done():

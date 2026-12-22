@@ -103,6 +103,7 @@ func (s *Server) mse(w http.ResponseWriter, r *http.Request) {
 	// browser stops answering pings; the cause says which.
 	ctx, cancel := context.WithCancelCause(read)
 	defer cancel(nil)
+	defer s.clients.track(ch, "MSE", func() { cancel(context.Canceled) })()
 	go func() {
 		select {
 		case <-ch.Done():
