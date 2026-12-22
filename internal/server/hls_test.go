@@ -716,3 +716,29 @@ func TestHLSAfterClose(t *testing.T) {
 		}
 	}
 }
+
+func TestEndHLS(t *testing.T) {
+	e := newHLSEnv(t, hlsCams)
+	base := "/stream/lazy/channel/0/hls/"
+	end := func() int { return e.do("POST", base+"end", "{}").code }
+	if end() != 404 {
+		t.Fatal("started a missing session")
+	}
+	playlist := func() string { return e.do("GET", base+"live/index.m3u8", "").body }
+	if !strings.Contains(playlist(), "#EXTINF:") || end() != 200 || end() != 200 {
+		t.Fatal("end failed")
+	}
+	final := playlist()
+	if !strings.HasSuffix(strings.TrimSpace(final), "#EXT-X-ENDLIST") {
+		t.Fatal(final)
+	}
+	for _, seg := range segRe.FindAllString(final, -1) {
+		if e.do("GET", base+"live/"+seg, "").code != 200 {
+			t.Fatal(seg)
+		}
+	}
+	time.Sleep(250 * time.Millisecond)
+	if final != playlist() {
+		t.Fatal("playlist moved")
+	}
+}

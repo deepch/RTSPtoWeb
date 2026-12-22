@@ -113,6 +113,7 @@ func (s *Server) hlsRoutes() {
 		ll:    newSessions(o.LL, s.opts.CodecTimeout, o.IdleTimeout, o.NoPacketTimeout),
 		opts:  o,
 	}
+	s.api("POST /stream/{uuid}/channel/{channel}/hls/end", s.sameSite(s.endHLS))
 	s.video("GET /stream/{uuid}/channel/{channel}/hls/live/{file...}", ProtoHLS, s.hlsMedia(s.hls.plain, min(hlsMinSegments, o.HLS.Segments)))
 	s.video("GET /stream/{uuid}/channel/{channel}/hlsll/live/{file...}", ProtoHLS, s.hlsMedia(s.hls.ll, hlsLLMinSegments))
 }
@@ -127,7 +128,7 @@ func (s *Server) hlsMedia(ss *sessions, minSegments int) http.HandlerFunc {
 			return
 		}
 		file := r.PathValue("file")
-		if file == "index.m3u8" && !r.URL.Query().Has("_HLS_msn") {
+		if file == "index.m3u8" && (ss == s.hls.plain || !r.URL.Query().Has("_HLS_msn")) {
 			s.hlsPlaylist(w, r, ss, ch, minSegments)
 			return
 		}
@@ -205,7 +206,18 @@ func (s *Server) hlsPlaylist(w http.ResponseWriter, r *http.Request, ss *session
 			return
 		}
 		rec := &bufferedResponse{header: http.Header{}, code: http.StatusOK}
+		ended := ss.finished(ch, m)
+		if ended {
+			r2.URL.RawQuery = ""
+		}
 		m.ServeHTTP(rec, r2)
+		if ended && rec.code == http.StatusOK {
+			rec.header.Del("Content-Length")
+			if !bytes.HasSuffix(rec.body.Bytes(), []byte("\n")) {
+				rec.body.WriteByte(10)
+			}
+			rec.body.WriteString("#EXT-X-ENDLIST\n")
+		}
 		if rec.code == http.StatusOK && bytes.Count(rec.body.Bytes(), []byte("#EXTINF:")) >= minSegments {
 			s.playlistToken(rec, r)
 			rec.copyTo(w)
@@ -297,7 +309,9 @@ type session struct {
 
 	// gone is closed when the session leaves the map, which ends its
 	// watcher of the channel.
-	gone chan struct{}
+	gone   chan struct{}
+	finish chan struct{}
+	ended  bool
 }
 
 // sessions holds the sessions by channel. A channel that is edited is a
@@ -514,7 +528,11 @@ func (s *session) feed(ctx context.Context) error {
 		s.fail(err)
 		return err
 	}
-	defer v.Close()
+	defer func() {
+		if v != nil {
+			v.Close()
+		}
+	}()
 	// The codecs may have changed between Codecs and Subscribe: the
 	// muxer takes the codecs of the same generation it then watches.
 	now, gen := v.Codecs()
@@ -530,6 +548,8 @@ func (s *session) feed(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.muxer = m
+	s.finish = make(chan struct{})
+	s.ended = false
 	close(s.ready)
 	s.mu.Unlock()
 
@@ -543,6 +563,18 @@ func (s *session) feed(ctx context.Context) error {
 			return ctx.Err()
 		case <-s.ch.Done():
 			return streams.ErrStopped
+		case <-s.finish:
+			// Release the source subscription but keep completed segments readable.
+			v.Close()
+			v = nil
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-s.ch.Done():
+				return streams.ErrStopped
+			case <-time.After(s.idle):
+				return nil
+			}
 		case <-check.C:
 			if s.idleFor() > s.idle {
 				return errors.New("no requests")
@@ -550,17 +582,27 @@ func (s *session) feed(ctx context.Context) error {
 		case <-silence.C:
 			return relay.ErrNoPackets
 		case pkt := <-v.Packets():
+			// Serialize finalization with the last packet and codec change.
+			s.mu.Lock()
+			if s.ended {
+				s.mu.Unlock()
+				continue
+			}
 			silence.Reset(s.silent)
 			if now, g := v.Codecs(); g != gen && now != nil {
 				if !sameCodecs(codecs, limitTracks(now)) {
+					s.mu.Unlock()
 					return ErrCodecsChanged
 				}
 				gen = g
 			}
 			if !counted(pkt) {
+				s.mu.Unlock()
 				continue
 			}
-			if err := m.WritePacket(pkt); err != nil {
+			err := m.WritePacket(pkt)
+			s.mu.Unlock()
+			if err != nil {
 				return err
 			}
 		}
@@ -575,4 +617,56 @@ func (s *session) fail(err error) {
 	defer s.mu.Unlock()
 	s.err, s.failedAt = err, time.Now()
 	close(s.ready)
+}
+
+// endHLS freezes the last complete window without deleting the channel.
+func (s *Server) endHLS(w http.ResponseWriter, r *http.Request) {
+	ch, err := s.reg.Channel(r.PathValue("uuid"), r.PathValue("channel"))
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	ss := s.hls.plain
+	ss.mu.Lock()
+	session := ss.byCh[ch]
+	ss.mu.Unlock()
+	if session == nil {
+		fail(w, r, errNotFound)
+		return
+	}
+	session.mu.Lock()
+	if !session.running || session.muxer == nil {
+		session.mu.Unlock()
+		fail(w, r, errNotFound)
+		return
+	}
+	req := r.Clone(r.Context())
+	req.Method = http.MethodGet
+	req.URL.Path = "/index.m3u8"
+	req.URL.RawQuery = ""
+	rec := &bufferedResponse{header: http.Header{}, code: http.StatusOK}
+	session.muxer.ServeHTTP(rec, req)
+	if rec.code != 200 || bytes.Count(rec.body.Bytes(), []byte("#EXTINF:")) < min(hlsMinSegments, ss.opts.Segments) {
+		session.mu.Unlock()
+		hlsFail(w, r, errPlaylistNotReady)
+		return
+	}
+	if !session.ended {
+		session.ended = true
+		close(session.finish)
+	}
+	session.mu.Unlock()
+	ok(w, success)
+}
+
+func (ss *sessions) finished(ch *streams.Channel, m *hls.Muxer) bool {
+	ss.mu.Lock()
+	session := ss.byCh[ch]
+	ss.mu.Unlock()
+	if session == nil {
+		return false
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	return session.muxer == m && session.ended
 }
