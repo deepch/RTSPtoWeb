@@ -1,32 +1,27 @@
-APP=RTSPtoWeb
-SERVER_FLAGS ?= -config config.json
+GO ?= go
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+CONFIG ?= config.json
+IMAGE ?= rtsptoweb:local
+BIN := bin/rtsptoweb
 
-P="\\033[34m[+]\\033[0m"
-
+.PHONY: build run check test vet parity docker
 build:
-	@echo "$(P) build"
-	GO111MODULE=on go build *.go
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o $(BIN) ./cmd/rtsptoweb
 
-run:
-	@echo "$(P) run"
-	GO111MODULE=on go run *.go
+run: build
+	$(BIN) --config "$(CONFIG)"
 
-serve:
-	@$(MAKE) server
-
-server:
-	@echo "$(P) server $(SERVER_FLAGS)"
-	./${APP} $(SERVER_FLAGS)
+check: build
+	$(BIN) --config "$(CONFIG)" --check
 
 test:
-	@echo "$(P) test"
-	bash test.curl
-	bash test_multi.curl
+	$(GO) test -race ./...
 
-lint:
-	@echo "$(P) lint"
-	go vet
+vet:
+	$(GO) vet ./...
 
-.NOTPARALLEL:
+parity: build
+	cd test/parity && PARITY_BIN="$(CURDIR)/$(BIN)" PARITY_MODE=refactor $(GO) test -tags parity -count=1 ./...
 
-.PHONY: build run server test lint
+docker:
+	docker build --build-arg VERSION="$(VERSION)" -t "$(IMAGE)" .

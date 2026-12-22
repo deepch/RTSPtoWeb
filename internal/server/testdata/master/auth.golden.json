@@ -1,0 +1,49 @@
+[
+  {
+    "method": "GET",
+    "path": "/streams",
+    "code": 401,
+    "content_type": "",
+    "response": ""
+  },
+  {
+    "method": "GET",
+    "path": "/streams",
+    "user": "admin",
+    "password": "wrong",
+    "code": 401,
+    "content_type": "",
+    "response": ""
+  },
+  {
+    "method": "GET",
+    "path": "/streams",
+    "user": "admin",
+    "password": "pw",
+    "code": 200,
+    "content_type": "application/json; charset=utf-8",
+    "response": "{\n    \"status\": 1,\n    \"payload\": null\n}"
+  },
+  {
+    "method": "POST",
+    "path": "/stream/a/add",
+    "body": "{\"name\":\"a\"}",
+    "code": 401,
+    "content_type": "",
+    "response": ""
+  },
+  {
+    "method": "GET",
+    "path": "/stream/a/channel/0/codec",
+    "code": 401,
+    "content_type": "",
+    "response": ""
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/streams",
+    "code": 204,
+    "content_type": "",
+    "response": ""
+  }
+]

@@ -1,0 +1,8 @@
+[
+  {"method": "GET", "path": "/streams"},
+  {"method": "GET", "path": "/streams", "user": "admin", "password": "wrong"},
+  {"method": "GET", "path": "/streams", "user": "admin", "password": "pw"},
+  {"method": "POST", "path": "/stream/a/add", "body": "{\"name\":\"a\"}"},
+  {"method": "GET", "path": "/stream/a/channel/0/codec"},
+  {"method": "OPTIONS", "path": "/streams"}
+]

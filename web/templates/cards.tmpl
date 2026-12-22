@@ -1,0 +1,60 @@
+{{ if .streams }}
+<div id="stream-grid" class="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+  {{ range $key, $value := .streams }}
+  <figure id="stream-{{ $key }}" data-uuid="{{ $key }}" class="camera-card bg-white shadow-sm ring-1 ring-slate-200">
+    {{ $preview := "" }}
+    {{ range $k, $v := $value.Channels }}{{ if or (eq $preview "") (eq $k "1") }}{{ $preview = $k }}{{ end }}{{ end }}
+    <div class="relative aspect-video bg-slate-950">
+      {{ if and $preview (index $value.Channels $preview) }}
+      <a href="/ui/player/mse/{{ $key }}/{{ $preview }}" class="absolute inset-0 grid place-items-center text-white">
+        <span>Play live</span>
+        <img data-poster loading="lazy" alt="Play live" class="absolute inset-0 size-full object-contain bg-slate-950" src="/stream/{{ $key }}/channel/{{ $preview }}/poster.jpg">
+      </a>
+      {{ else if and $preview (gt (len $.streams) 6) }}
+      <a class="absolute inset-0 grid place-items-center text-white" href="/ui/player/mse/{{ $key }}/{{ $preview }}">▶ Play live</a>
+      {{ else if $preview }}
+      <iframe src="/ui/player/mse/{{ $key }}/{{ $preview }}?embed=1" title="{{ if $value.Name }}{{ $value.Name }}{{ else }}{{ $key }}{{ end }}" loading="lazy"
+              allow="autoplay; fullscreen; picture-in-picture" allowfullscreen
+              class="absolute inset-0 size-full bg-slate-950" style="border:0"></iframe>
+      {{ else }}
+      <div class="absolute inset-0 grid place-items-center text-white">
+        <svg viewBox="0 0 24 24" class="size-10 text-white/80" fill="currentColor"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.9l10.8-6.9a1 1 0 0 0 0-1.7L9.5 4.2A1 1 0 0 0 8 5.1Z"/></svg>
+      </div>
+      {{ end }}
+    </div>
+    <figcaption>
+      <div class="caption">
+        <a class="truncate font-semibold" href="{{ if $preview }}/ui/player/mse/{{ $key }}/{{ $preview }}{{ else }}/ui/stream/edit/{{ $key }}{{ end }}">{{ $value.Name }}</a>
+        {{ if $preview }}<span data-preview-state role="status"></span>{{ end }}
+        <details data-actions>
+          <summary aria-label="Manage {{ $value.Name }}">•••</summary>
+          <div class="actions">
+            <a href="/ui/stream/edit/{{ $key }}">Edit</a>
+            <button data-ask-delete class="text-red-600">Delete</button>
+          </div>
+        </details>
+      </div>
+      <div data-confirm class="hidden flex-wrap gap-3">
+        <span>Delete “{{ $value.Name }}”?</span>
+        <button data-confirm-delete class="text-red-600">Delete</button>
+        <button data-cancel-delete>Cancel</button>
+      </div>
+      {{ range $k, $v := $value.Channels }}
+      <div class="protocols">
+        {{ if gt (len $value.Channels) 1 }}<span>Ch {{ $k }}</span>{{ end }}
+        <a href="/ui/player/mse/{{ $key }}/{{ $k }}">MSE</a>
+        <a href="/ui/player/hls/{{ $key }}/{{ $k }}">HLS</a>
+        <a href="/ui/player/hlsll/{{ $key }}/{{ $k }}">LL-HLS</a>
+        <a href="/ui/player/webrtc/{{ $key }}/{{ $k }}">WebRTC</a>
+        <a href="/ui/player/all/{{ $key }}/{{ $k }}">All</a>
+      </div>
+      {{ end }}
+    </figcaption>
+  </figure>
+  {{ end }}
+</div>
+{{ end }}
+<div id="stream-empty" {{ if .streams }}class="hidden"{{ end }}>
+  <p>No cameras yet</p>
+  <a class="primary" href="/ui/stream/add">＋ Add camera</a>
+</div>

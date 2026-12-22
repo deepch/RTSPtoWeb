@@ -1,0 +1,10 @@
+{
+  "server": {
+    "http_demo": false,
+    "http_login": "admin",
+    "http_password": "pw",
+    "http_port": ":18083",
+    "log_level": "info"
+  },
+  "streams": {}
+}

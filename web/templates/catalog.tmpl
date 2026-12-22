@@ -1,0 +1,33 @@
+<div id="stream-catalog" hidden>
+  {{ range $id, $stream := .streams }}
+  <div data-uuid="{{ $id }}" data-name="{{ $stream.Name }}">
+    {{ range $ch, $c := $stream.Channels }}
+    <i data-channel="{{ $ch }}"></i>
+    {{ end }}
+  </div>
+  {{ end }}
+</div>
+<dialog id="picker" aria-labelledby="picker-title">
+  <div class="flex items-center justify-between">
+    <h2 id="picker-title">Choose a camera</h2>
+    <button type="button" data-picker-close>Close</button>
+  </div>
+  <div id="current-camera"></div>
+  <input id="camera-search" type="search" autofocus placeholder="Search name, ID or channel" aria-label="Search cameras">
+  <div id="matches" role="status"></div>
+  <div class="results">
+      {{ if .streams }}
+        {{ range $id, $stream := .streams }}
+          {{ range $ch, $c := $stream.Channels }}
+          <button type="button" data-pick data-uuid="{{ $id }}" data-channel="{{ $ch }}" data-name="{{ $stream.Name }}" class="flex w-full items-center justify-between gap-3 rounded-xl bg-white px-4 py-3 text-left text-sm shadow-sm ring-1 ring-slate-200 transition hover:ring-slate-300">
+            <span class="truncate font-medium">{{ $stream.Name }}<small>{{ $id }}</small></span>
+            <span class="shrink-0 text-xs text-slate-500">ch {{ $ch }}</span>
+          </button>
+          {{ end }}
+        {{ end }}
+      {{ else }}
+      <p class="rounded-lg border border-dashed border-slate-300 px-3 py-4 text-sm text-slate-500">No cameras yet.</p>
+      {{ end }}
+  </div>
+  <a href="/ui/stream/add">＋ Add camera</a>
+</dialog>

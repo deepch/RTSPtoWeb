@@ -1,0 +1,8 @@
+# Source: github.com/deepch/RTSPtoWebRTC .dockerignore @ 46e6452
+# Adapted for RTSPtoWeb: docs/ (current name) next to doc/, save/ recordings.
+.git
+.github
+bin
+doc
+docs
+save

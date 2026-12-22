@@ -8,7 +8,7 @@
     <h1>RTSPtoWeb HLS-LL example</h1>
 
     <input type="hidden" name="hlsll-url" id="hlsll-url"
-        value="http://localhost:8083/stream/demo/channel/0/hlsll/live/index.m3u8">
+        value="http://127.0.0.1:8083/stream/gate/channel/0/hlsll/live/index.m3u8">
 
     <video id="hlsll-video" autoplay muted playsinline controls
         style="max-width: 100%; max-height: 100%;"></video>
@@ -18,16 +18,16 @@
         const videoEl = document.querySelector('#hlsll-video')
         const hlsllUrl = document.querySelector('#hlsll-url').value
 
-        if (Hls.isSupported()) {
+        if (window.Hls && Hls.isSupported()) {
           const hls = new Hls()
           hls.loadSource(hlsllUrl)
           hls.attachMedia(videoEl)
-        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
           videoEl.src = hlsllUrl
         }
       })
     </script>
 
-    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <script src="http://127.0.0.1:8083/static/plugins/hlsjs/hls.min.js"></script>
   </body>
 </html>
