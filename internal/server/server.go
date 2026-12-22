@@ -109,6 +109,9 @@ func New(reg *streams.Registry, opts Options) *Server {
 // routes registers the management API of master. Every route is behind
 // Basic Auth when http_login and http_password are set.
 func (s *Server) routes() {
+	if s.opts.Config.Server.HTTPDemo {
+		s.uiRoutes()
+	}
 	s.api("GET /streams", s.streamsList)
 	s.api("POST /streams/multi/control/add", s.streamsMultiAdd)
 	s.api("POST /streams/multi/control/delete", s.streamsMultiDelete)
