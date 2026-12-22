@@ -54,6 +54,8 @@ flowchart LR
 
 ## 配置
 
+[PTZ 控制](docs/ptz.md)需要管理员凭据和 ONVIF 摄像机。
+
 将示例地址替换为摄像机地址。空 ICE 列表会禁用外部 STUN 和 TURN。远程访问需配置身份验证、HTTPS 和可达的 ICE 候选地址。
 
 ```json

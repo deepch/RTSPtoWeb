@@ -54,6 +54,8 @@ flowchart LR
 
 ## Konfiguration
 
+[PTZ-Steuerung](docs/ptz.md) erfordert Administratorzugang und eine ONVIF-Kamera.
+
 Ersetze die Beispieladresse durch die deiner Kamera. Eine leere ICE-Liste deaktiviert externe STUN- und TURN-Server. Richte für Fernzugriff Authentifizierung, HTTPS und erreichbare ICE-Kandidaten ein.
 
 ```json

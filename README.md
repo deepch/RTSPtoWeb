@@ -54,6 +54,8 @@ flowchart LR
 
 ## Configuration
 
+[PTZ controls](docs/ptz.md) require management credentials and an ONVIF camera.
+
 Replace the example address with your camera. An empty ICE list disables external STUN and TURN. For remote viewing, configure authentication, HTTPS and reachable ICE candidates.
 
 ```json
