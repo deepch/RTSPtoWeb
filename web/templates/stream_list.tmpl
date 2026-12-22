@@ -1,6 +1,7 @@
 {{ template "head.tmpl" . }}
 <main class="cameras">
   <h1>Cameras <span data-stream-count>{{ len .streams }}</span></h1>
+  {{ if .onvif }}<a class="primary discover-link" href="/ui/stream/add?discover=1">Discover cameras</a>{{ end }}
   {{ if gt (len .streams) 1 }}
   <select id="camera-sort" aria-label="Sort cameras">
     <option value="id">ID ↑</option>

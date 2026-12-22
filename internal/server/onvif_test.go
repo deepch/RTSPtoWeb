@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -196,7 +197,7 @@ func TestONVIFDiscover(t *testing.T) {
 	release := make(chan struct{})
 	var mu sync.Mutex
 	calls := 0
-	e := newEnv(t, `{"server": {"http_login": "u", "http_password": "p"}, "streams": {}}`, func(o *Options) {
+	e := newEnv(t, onvifConfig("192.0.2.15:8080", `"http_login":"u","http_password":"p"`), func(o *Options) {
 		o.ONVIF.Discover = func(ctx context.Context) ([]onvif.Camera, error) {
 			mu.Lock()
 			calls++
@@ -231,16 +232,22 @@ func TestONVIFDiscover(t *testing.T) {
 	var cams []onvif.Camera
 	raw, _ := json.Marshal(payload)
 	json.Unmarshal(raw, &cams)
-	if len(cams) != 1 || cams[0].Name != "Gate" || cams[0].XAddr != "http://192.0.2.15/onvif/device_service" {
+	if !strings.Contains(got.body, `"added": true`) || strings.Contains(got.body, camPassword) || len(cams) != 1 || cams[0].Name != "Gate" || cams[0].XAddr != "http://192.0.2.15/onvif/device_service" {
 		t.Fatalf("cameras %s", got.body)
 	}
 }
 
 func TestONVIFDiscoverEmpty(t *testing.T) {
-	e := newEnv(t, emptyConfig, func(o *Options) {
+	disabled := newEnv(t, emptyConfig, func(o *Options) {
+		o.ONVIF.Discover = func(context.Context) ([]onvif.Camera, error) { t.Fatal("unconfigured search started"); return nil, nil }
+	})
+	if got := disabled.do("POST", "/onvif/discover", "{}"); got.code != 403 {
+		t.Fatal(got.code)
+	}
+	e := newEnv(t, `{"server":{"http_login":"u","http_password":"p"},"streams":{}}`, func(o *Options) {
 		o.ONVIF.Discover = func(context.Context) ([]onvif.Camera, error) { return nil, nil }
 	})
-	if got := e.do("POST", "/onvif/discover", ""); got.code != http.StatusOK || !strings.Contains(got.body, `"payload": []`) {
+	if got := e.do("POST", "/onvif/discover", "", "Authorization", "Basic dTpw"); got.code != http.StatusOK || !strings.Contains(got.body, `"payload": []`) {
 		t.Fatalf("%d %s", got.code, got.body)
 	}
 }
@@ -329,4 +336,48 @@ func TestPostersBusy(t *testing.T) {
 		t.Fatalf("%d %s", got.code, got.body)
 	}
 	wg.Wait()
+}
+
+func TestDiscoveryCancellation(t *testing.T) {
+	started, stopped := make(chan struct{}), make(chan struct{})
+	e := newEnv(t, `{"server":{"http_login":"u","http_password":"p"},"streams":{}}`, func(o *Options) {
+		o.ONVIF.Discover = func(ctx context.Context) ([]onvif.Camera, error) {
+			close(started)
+			select {
+			case <-ctx.Done():
+				close(stopped)
+			case <-time.After(4 * time.Second):
+			}
+			return nil, ctx.Err()
+		}
+	})
+	if r := e.do("POST", "/onvif/discover", "{}", "Authorization", "Basic dTpw", "Sec-Fetch-Site", "cross-site"); r.code != 403 {
+		t.Fatal(r.code)
+	}
+	ts := httptest.NewServer(e.srv)
+	defer ts.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "POST", ts.URL+"/onvif/discover", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SetBasicAuth("u", "p")
+	req.Header.Set("Content-Type", "application/json")
+	go func() {
+		select {
+		case <-started:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	if res, err := ts.Client().Do(req); err == nil {
+		res.Body.Close()
+		t.Fatal("request was not cancelled")
+	}
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("discovery continued after cancellation")
+	}
 }

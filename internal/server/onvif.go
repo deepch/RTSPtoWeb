@@ -14,8 +14,10 @@ package server
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sync"
 
 	"github.com/deepch/RTSPtoWeb/internal/config"
@@ -62,6 +64,17 @@ func (s *Server) onvifRoutes() {
 // onvifDiscover is POST /onvif/discover: the cameras on the LAN. The body
 // is ignored; it takes up to 20 s.
 func (s *Server) onvifDiscover(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if cs := s.opts.Config.Server; cs.HTTPLogin == "" || cs.HTTPPassword == "" || http.NewCrossOriginProtection().Check(r) != nil {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	// Consume the small request before waiting. On HTTP/1 the server can
+	// then observe a disconnected client and cancel the outstanding probe.
+	if _, err := io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, 4096)); err != nil {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		return
+	}
 	if !s.onvif.discover.TryLock() {
 		failWith(w, r, http.StatusTooManyRequests, errDiscoverBusy)
 		return
@@ -72,15 +85,38 @@ func (s *Server) onvifDiscover(w http.ResponseWriter, r *http.Request) {
 		discover = onvif.Discoverer{}.Discover
 	}
 	cameras, err := discover(r.Context())
+	if r.Context().Err() != nil {
+		return
+	}
 	if err != nil {
-		slog.Warn("onvif: discovery failed", "err", err)
+		slog.Warn("onvif: discovery failed")
 		failWith(w, r, http.StatusBadGateway, errors.New("discovery failed"))
 		return
 	}
-	if cameras == nil {
-		cameras = []onvif.Camera{}
+	// Annotate results without returning channel URLs or opening sources.
+	type result struct {
+		onvif.Camera
+		Added bool `json:"added,omitempty"`
 	}
-	ok(w, cameras)
+	hosts := map[string]bool{}
+	for _, stream := range s.reg.Streams() {
+		for _, ch := range stream.Channels {
+			if ch.ONVIF != nil {
+				if endpoint, err := onvif.DeviceEndpoint(ch.ONVIF.Host); err == nil {
+					u, _ := url.Parse(endpoint)
+					hosts[u.Hostname()] = true
+				}
+			}
+			if u, err := url.Parse(ch.URL); err == nil && u.Hostname() != "" {
+				hosts[u.Hostname()] = true
+			}
+		}
+	}
+	out := make([]result, 0, len(cameras))
+	for _, cam := range cameras {
+		out = append(out, result{cam, hosts[cam.Address]})
+	}
+	ok(w, out)
 }
 
 // profilesRequest is the body of POST /onvif/profiles. With stream and
@@ -106,6 +142,7 @@ type profileJSON struct {
 // onvifProfiles is POST /onvif/profiles: the media profiles of one camera
 // with their RTSP stream URIs, to fill a channel URL.
 func (s *Server) onvifProfiles(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	var req profilesRequest
 	if err := decode(w, r, &req); err != nil {
 		fail(w, r, err)
@@ -188,7 +225,7 @@ func (s *Server) cameraFailed(w http.ResponseWriter, r *http.Request, err error)
 		fail(w, r, badRequest{onvif.ErrBadHost})
 		return
 	}
-	slog.Info("onvif: camera request failed", "path", r.URL.Path, "err", err)
+	slog.Info("onvif: camera request failed", "path", r.URL.Path, "err", onvif.Describe(err))
 	failWith(w, r, http.StatusBadGateway, errors.New(onvif.Describe(err)))
 }
 

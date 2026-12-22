@@ -545,8 +545,8 @@
     el.classList.toggle('flex', on);
   };
 
-  async function api(method, path, payload) {
-    const init = { method };
+  async function api(method, path, payload, signal) {
+    const init = { method, signal };
     if (payload != null) {
       init.headers = { 'Content-Type': 'application/json' };
       init.body = JSON.stringify(payload);
@@ -643,8 +643,8 @@
     return (c === 'x' ? n : (n & 3) | 8).toString(16);
   }));
 
-  async function request(method, path, body) {
-    const data = await api(method, path, body);
+  async function request(method, path, body, signal) {
+    const data = await api(method, path, body, signal);
     if (data.status !== 1) throw new Error(data.payload || 'Request failed');
     return data.payload;
   }
@@ -657,7 +657,7 @@
     };
   }
 
-  function cameraControls(block, saved = {}, channel = {}) {
+  function cameraControls(block, saved = {}, channel = {}, pair) {
     const advanced = block.querySelector('[data-advanced]');
     const urlField = block.querySelector('[name=stream-url]');
     const refresh = () => {
@@ -696,81 +696,10 @@
     source.onchange = updateSource;
     if (saved.host) source.value = 'onvif';
     updateSource();
-    const note = box.querySelector('[role=status]');
-    const host = box.querySelector('[data-host]');
-    const cameras = box.querySelector('[data-cameras]');
-    const profiles = box.querySelector('[data-profile]');
-    host.value = saved.host || '';
+    box.querySelector('[data-host]').value = saved.host || '';
     box.querySelector('[data-user]').value = saved.user || '';
     box.querySelector('[data-password]').value = saved.password || '';
-    const reset = () => { profiles.hidden = true; profiles.replaceChildren(); };
-    box.addEventListener('input', (event) => {
-      if (event.target.matches('input')) reset();
-    });
-    cameras.onchange = () => {
-      reset();
-      host.value = cameras.value;
-    };
-    profiles.onchange = () => {
-      if (!profiles.value) return;
-      try {
-        const url = new URL(profiles.value);
-        if (!['rtsp:', 'rtsps:'].includes(url.protocol)) throw new Error();
-        const { user, password } = credentials(box);
-        url.username = user;
-        url.password = password;
-        input.type = password ? 'password' : 'text';
-        input.value = url.href;
-        input.dispatchEvent(new Event('input'));
-        input.setAttribute('aria-invalid', 'false');
-        block.querySelector('[data-invalid]').textContent = '';
-        note.textContent = 'Source URL updated. Save the stream to apply.';
-      } catch {
-        note.textContent = 'Invalid RTSP address.';
-      }
-    };
-    box.onclick = async (event) => {
-      const button = event.target.closest('button');
-      if (!button) return;
-      const discover = button.hasAttribute('data-discover');
-      const select = discover ? cameras : profiles;
-      select.hidden = true;
-      select.replaceChildren(new Option(discover ? 'Choose a camera' : 'Choose a profile', ''));
-      const addressError = box.querySelector('[data-address-error]');
-      addressError.textContent = '';
-      host.removeAttribute('aria-invalid');
-      box.querySelectorAll('button').forEach((item) => { item.disabled = true; });
-      note.textContent = discover ? 'Searching the local network…' : 'Loading profiles…';
-      try {
-        const params = credentials(box);
-        if (!discover && !params.host) {
-          host.setAttribute('aria-invalid', 'true');
-          addressError.textContent = 'Enter the device address.';
-          note.textContent = '';
-          host.focus();
-          return;
-        }
-        if (saved.host) {
-          params.stream = document.body.dataset.uuid;
-          params.channel = block.dataset.channel;
-        }
-        const items = discover ? await request('POST', '/onvif/discover', {}) :
-          await request('POST', '/onvif/profiles', params);
-        for (const item of items) {
-          const value = discover ? item.xaddr || item.address : item.uri;
-          if (value) select.add(new Option(item.name || item.token || value, value));
-        }
-        select.hidden = select.length === 1;
-        note.textContent = select.hidden ?
-          (discover ? 'No cameras found. Enter an address or search again.' : 'No playable profiles found.') : '';
-        if (!select.hidden) select.focus();
-      } catch (error) {
-        note.textContent = /credentials|unauthorized|401/i.test(error.message) ?
-          'Camera sign-in failed. Check the username and password and try again.' : error.message;
-      } finally {
-        box.querySelectorAll('button').forEach((item) => { item.disabled = false; });
-      }
-    };
+    bindDiscovery(block, request, credentials, saved.host, pair);
   }
 
   function pushControls(block) {
@@ -835,6 +764,36 @@
       document.getElementById('channels').append(block);
       return block;
     }
+    function fillSubChannel(camera, uri) {
+      const previous = form.querySelector('[data-paired-channel]');
+      if (!uri) {
+        previous?.querySelector('[data-remove-channel]').click();
+        return;
+      }
+      const sub = previous || addChannel();
+      if (!sub.hasAttribute('data-paired-channel')) {
+        sub.dataset.pairedChannel = '';
+        sub.querySelector('legend').textContent = 'Sub channel';
+        cameraControls(sub, camera);
+        // Keep a manually edited channel independent of later profile changes.
+        sub.addEventListener('input', event => {
+          if (event.isTrusted) delete sub.dataset.pairedChannel;
+        });
+      }
+      for (const key of ['host', 'user', 'password']) sub.querySelector('[data-' + key + ']').value = camera[key];
+      sub.querySelector('[data-source]').value = 'onvif';
+      sub.querySelector('[data-source]').dispatchEvent(new Event('change'));
+      sub.querySelector('[name=stream-url]').value = uri;
+      sub.querySelector('[name=stream-url]').dispatchEvent(new Event('input'));
+      sub.dataset.profileURL = uri;
+    }
+    window.addEventListener('pagehide', () => {
+      for (const box of form.querySelectorAll('[data-camera]')) {
+        box.querySelector('[data-cancel]').click();
+        box.querySelector('[data-password]').value = '';
+        box.querySelector('[data-user]').value = '';
+      }
+    });
     if (edit) {
       api('GET', '/stream/' + encodeURIComponent(id) + '/info').then(({ status, payload }) => {
         if (status !== 1) throw new Error(payload);
@@ -859,11 +818,30 @@
         note.classList.remove('hidden');
       });
     }
-    if (!edit) cameraControls(form.querySelector('.channel-form'));
+    if (!edit) {
+      const first = form.querySelector('.channel-form');
+      cameraControls(first, {}, {}, fillSubChannel);
+      const open = document.getElementById('open-discovery');
+      if (open) {
+        const source = first.querySelector('[data-source]');
+        source.addEventListener('change', () => { open.hidden = source.value === 'onvif'; });
+        open.onclick = () => {
+          source.value = 'onvif';
+          source.dispatchEvent(new Event('change'));
+          first.querySelector('.discovery').scrollIntoView({block: 'center'});
+          first.querySelector('[data-discover]:enabled, [data-manual]').focus();
+        };
+        if (new URLSearchParams(location.search).get('discover') === '1') open.click();
+      }
+    }
     document.getElementById('add-channel').addEventListener('click', () => cameraControls(addChannel()));
     form.addEventListener('click', (event) => {
       const button = event.target.closest('[data-remove-channel]');
-      if (button) button.closest('.channel-form').remove();
+      if (button) {
+        const block = button.closest('.channel-form');
+        block.querySelector('[data-cancel]')?.click();
+        block.remove();
+      }
     });
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -925,6 +903,17 @@
           host.setAttribute('aria-invalid', String(!camera.host));
           box.querySelector('[data-address-error]').textContent = camera.host ? '' : 'Enter the device address.';
           if (!camera.host) missing = true;
+          if (valid && block.dataset.profileURL === url) {
+            const rtsp = new URL(url);
+            rtsp.username = camera.user;
+            rtsp.password = camera.password;
+            channels[block.dataset.channel].url = rtsp.href;
+          }
+          if (!window.isSecureContext && (camera.user || camera.password)) {
+            missing = true;
+            host.setAttribute('aria-invalid', 'true');
+            box.querySelector('[data-address-error]').textContent = 'Use HTTPS to send camera credentials.';
+          }
           channels[block.dataset.channel].onvif = camera;
         } else if (box) {
           delete channels[block.dataset.channel].onvif;

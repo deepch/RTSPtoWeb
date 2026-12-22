@@ -104,6 +104,20 @@ html[data-embed="1"] [data-player]:has([data-state=error]) .status { display:fle
 .camera-form [aria-invalid=true] { border-color:#ef4444; }
 .camera-form label { min-height:44px; }
 .camera-form .hint { margin-top:6px; font-size:13px; color:var(--muted); }
+.discover-link { margin:8px 0 16px; }
+.discover-link[hidden] { display:none; }
+.discovery { min-width:0; }
+.discovery h2 { font-size:17px; font-weight:600; }
+.discovery p { margin:6px 0; color:var(--muted); }
+.discovery-actions { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+.discovery button:disabled { opacity:.55; cursor:default; }
+.discovery progress { width:100%; margin-top:10px; }
+[data-cameras] { display:grid; gap:6px; max-height:310px; overflow:auto; }
+[data-cameras] button { display:grid; min-width:0; text-align:left; padding:12px; overflow-wrap:anywhere; background:var(--panel); border:1px solid var(--line); border-radius:9px; }
+[data-cameras] button:is(:hover,[aria-pressed=true]) { border-color:var(--link); }
+[data-cameras] span { color:var(--muted); }
+[data-profile-picker] label:not([hidden]) { display:block; margin-bottom:10px; }
+[data-camera] [hidden] { display:none; }
 [data-camera] { padding:16px; border-radius:12px; background:var(--highlight); }
 [data-camera] button { background:var(--panel); color:var(--selected); padding:0 14px; }
 #picker { z-index:50; }

@@ -81,7 +81,7 @@ Each stream is a named camera with a map of string channel IDs. Use channel `0` 
 | RTSP, RTSPS | Use the camera's media path. TCP is the default. Try `udp` on a controlled LAN. Keep certificate verification enabled. |
 | RTMP, RTMPS | Supply an existing URL such as `rtmp://host/app/stream`. The server reads it as a client. It does not accept incoming publishes. |
 | SRT, DVRIP | Configure the source URL in the file. See [dialer selection](../internal/source/dial.go). |
-| ONVIF | With [#638](https://github.com/deepch/RTSPtoWeb/pull/638), use Find cameras on an authorized network or enter the device address. Load profiles, choose one and check its RTSP URL. Discovery needs multicast reachability. |
+| ONVIF | Open [Discover cameras](#discover-cameras) or enter the device address manually. Choose the main profile and an optional sub profile before saving. |
 | Outbound RTMP | With [#639](https://github.com/deepch/RTSPtoWeb/pull/639), save the channel first. Open RTMP push in Edit camera and add a trusted destination. Treat its stream key as a password. |
 
 Under Advanced, `retry_seconds` controls the reconnect delay and `packet_timeout_seconds` controls source silence. `max_viewers` caps viewers. Zero inherits defaults. Top-level `channel_defaults` fills empty names and URLs and zero numeric values. Boolean defaults such as `udp` and `on_demand` combine with the channel using logical OR. Set `audio` to true for audio. Avoid enabling `debug` on real credentials.
@@ -149,3 +149,11 @@ For WebRTC behind NAT, choose a fixed `webrtc_port` such as 8443, publish both `
 - MSE works but WebRTC fails: check ICE candidates and UDP/TCP reachability. A reverse proxy alone does not carry WebRTC media.
 - Video without audio: check `audio`, browser mute policy and codec support. Try H.264 with a browser-compatible audio track.
 - Read-only settings: configure Basic credentials, check directory permissions and origin, then restart manually after saving.
+
+## Discover cameras
+
+1. Configure both `http_login` and `http_password` on the server. Use HTTPS or loopback. Open **Cameras → Discover cameras** or **Add camera → Discover cameras**. The direct link is `/ui/stream/add?discover=1`. Opening it does not start a search.
+2. On an authorized network, choose **Start search**. ONVIF WS-Discovery runs from the server, including its container network namespace. The search uses multicast and eligible connected IPv4 subnets for up to 20 seconds. Cancel or repeat it as needed. If VLANs, firewall rules or container isolation block discovery, enter the device service address manually.
+3. Review the name, advertised hardware and service address. **Already added** means the responding IP matches a configured source or ONVIF host. Names and models come from the network and do not authenticate the device. Verify the destination before providing credentials.
+4. Select a camera, enter its credentials and click **Load profiles**. Choose the main stream and optionally a distinct lower-resolution sub stream. **Use profiles** fills the form. Review each channel before selecting **Save camera**. Only this last step writes camera settings and credentials to the server configuration. Protect that file.
+5. Where supported, the saved ONVIF settings enable PTZ. The two streams are separate channels. Automatic quality remains opt-in.
