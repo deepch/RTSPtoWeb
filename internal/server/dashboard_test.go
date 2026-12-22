@@ -15,3 +15,10 @@ func TestDashboardIdle(t *testing.T) {
 		t.Fatal(r.body)
 	}
 }
+
+func TestDashboardRequiresConfiguredCredentials(t *testing.T) {
+	e := newEnv(t, emptyConfig)
+	if r := e.do("GET", "/dashboard", ""); r.code != 403 {
+		t.Fatalf("unconfigured dashboard returned %d", r.code)
+	}
+}
