@@ -26,6 +26,22 @@
     expand.setAttribute('aria-pressed', String(wide));
     expand.textContent = wide ? 'Compact' : 'Expand';
   });
+  const theme = document.getElementById('theme');
+  const applyTheme = (dark) => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    theme.setAttribute('aria-pressed', String(dark));
+  };
+  if (theme) {
+    applyTheme(document.documentElement.dataset.theme === 'dark');
+    theme.onclick = () => {
+      applyTheme(theme.getAttribute('aria-pressed') !== 'true');
+      try { localStorage.setItem('cameraTheme', document.documentElement.dataset.theme); } catch {}
+    };
+    window.addEventListener('storage', (event) => {
+      if (event.key === 'cameraTheme') applyTheme(event.newValue === 'dark');
+    });
+  }
+
   const menu = document.getElementById('menu');
   const sidebar = document.querySelector('[data-sidebar]');
   for (const button of [menu, sidebar]) {

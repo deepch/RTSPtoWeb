@@ -9,6 +9,9 @@
   <link rel="stylesheet" href="/static/css/app.css">
   <link rel="stylesheet" href="/static/css/cameras.css">
   <script>
+    try {
+      if (localStorage.getItem('cameraTheme') === 'dark') document.documentElement.dataset.theme = 'dark';
+    } catch {}
     if (new URLSearchParams(location.search).get('embed') === '1') document.documentElement.dataset.embed = '1';
   </script>
   <style>
@@ -52,6 +55,7 @@
   <header data-embed-hide>
     <div class="topbar">
       <a href="/" class="brand"><span>▶</span>RTSPtoWeb</a>
+      <button type="button" id="theme" aria-label="Dark mode" title="Dark mode" aria-pressed="false">◐</button>
       <nav id="navigation">
         <a href="/" {{ if eq .page "index" }}aria-current="page"{{ end }}>Live</a>
         <a href="/ui/stream/list" {{ if and (ne .page "add_stream") (ne .page "index") (ne .page "settings") (ne .page "multiview") (ne .page "fullscreenmulti") }}aria-current="page"{{ end }}>Cameras</a>
