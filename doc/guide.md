@@ -76,6 +76,12 @@ Each stream is a named camera with a map of string channel IDs. Use channel `0` 
 
 Under Advanced, `retry_seconds` controls the reconnect delay and `packet_timeout_seconds` controls source silence. `max_viewers` caps viewers. Zero inherits defaults. Top-level `channel_defaults` fills empty names and URLs and zero numeric values. Boolean defaults such as `udp` and `on_demand` combine with the channel using logical OR. Set `audio` to true for audio. Avoid enabling `debug` on real credentials.
 
+## Audio
+
+Set `"audio":true` on the source channel. For WebRTC use G.711 μ-law (PCMU), G.711 A-law (PCMA) or Opus. The browser must negotiate both audio and video. The [example](../docs/examples/webrtc/main.js) requests one receive-only transceiver for each and combines incoming tracks into one MediaStream. It starts muted for autoplay. Use the player controls to unmute.
+
+For HLS use a camera profile with AAC. A camera offering only AAC will not supply WebRTC audio through this relay. If available, use different camera profiles for different player types. Check the source track list at `/stream/gate/channel/0/codec` before troubleshooting browser playback.
+
 ## Viewing
 
 Select a tile in Live, then a camera. On a phone, tap the name and search. Choose Fit for the entire picture, Cover to crop or Stretch to fill. In Edit grid, move and resize with the handles. Save a named view locally. Layouts live in browser storage, separately from camera configuration.
