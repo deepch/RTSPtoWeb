@@ -56,6 +56,7 @@ type Options struct {
 
 // Server serves HTTP. Create it with New.
 type Server struct {
+	started time.Time
 	reg     *streams.Registry
 	opts    Options
 	mux     *http.ServeMux
@@ -91,7 +92,7 @@ func New(reg *streams.Registry, opts Options) *Server {
 		opts.SaveDir = "save"
 	}
 	s := &Server{
-		reg:   reg,
+		started: time.Now(), reg: reg,
 		opts:  opts,
 		mux:   http.NewServeMux(),
 		token: &http.Client{Timeout: opts.TokenTimeout},
@@ -123,6 +124,7 @@ func (s *Server) routes() {
 	s.api("POST /streams/multi/control/add", s.streamsMultiAdd)
 	s.api("POST /streams/multi/control/delete", s.streamsMultiDelete)
 
+	s.api("GET /dashboard", s.dashboard)
 	s.api("POST /stream/{uuid}/add", s.streamAdd)
 	s.api("POST /stream/{uuid}/edit", s.streamEdit)
 	// GET as in master; POST and DELETE as well (plan 1.4). The GET

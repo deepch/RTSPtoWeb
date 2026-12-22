@@ -60,6 +60,7 @@
         <a href="/" {{ if eq .page "index" }}aria-current="page"{{ end }}>Live</a>
         <a href="/ui/stream/list" {{ if and (ne .page "add_stream") (ne .page "index") (ne .page "settings") (ne .page "multiview") (ne .page "fullscreenmulti") }}aria-current="page"{{ end }}>Cameras</a>
         <a href="/ui/multiview" {{ if or (eq .page "multiview") (eq .page "fullscreenmulti") }}aria-current="page"{{ end }}>Multiview</a>
+        <a href="/ui/dashboard">Dashboard</a>
         <a href="/ui/settings" {{ if eq .page "settings" }}aria-current="page"{{ end }}>Server Settings</a>
       </nav>
       <a class="primary" {{ if eq .page "add_stream" }}aria-current="page"{{ end }} href="/ui/stream/add" aria-label="Add camera">＋<span>Add camera</span></a>

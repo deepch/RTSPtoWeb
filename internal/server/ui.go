@@ -54,6 +54,7 @@ func (s *Server) uiRoutes() {
 	cs := s.opts.Config.Server
 	defaults := s.opts.Config.Effective(config.Channel{DisableAudio: true})
 	for route, page := range map[string]string{
+		"GET /ui/dashboard":                         "dashboard",
 		"GET /ui/settings":                          "settings",
 		"GET /{$}":                                  "index",
 		"GET /pages/stream/list":                    "stream_list",

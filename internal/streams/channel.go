@@ -27,6 +27,7 @@ type Channel struct {
 
 	startup sync.RWMutex
 
+	meter     meter
 	mu        sync.Mutex
 	codecs    []av.CodecData // of the connected source, nil when it is not
 	lastErr   error
@@ -74,7 +75,14 @@ func newChannel(parent context.Context, opts Options, stream, id string, cfg con
 			c.setError(err)
 			return nil, err
 		}
-		return &trackedSource{Source: src, ch: c}, nil
+		c.mu.Lock()
+		if c.lastErr != nil {
+			c.meter.Reconnects++
+		}
+		c.meter.since = time.Now()
+		c.meter.start = c.meter.since
+		c.mu.Unlock()
+		return &trackedSource{Source: src, ch: c, done: make(chan struct{})}, nil
 	}
 	logf := ro.Logf
 	ro.Logf = func(format string, args ...any) {
@@ -206,6 +214,9 @@ func (c *Channel) stop() { c.cancel() }
 func (c *Channel) setError(err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.lastErr == nil || c.lastErr.Error() != err.Error() || time.Since(c.lastErrAt) > time.Second {
+		c.meter.Errors++
+	}
 	c.lastErr, c.lastErrAt = err, time.Now()
 }
 
@@ -225,7 +236,10 @@ func (c *Channel) setCodecs(codecs []av.CodecData) {
 // would start an on-demand source and keep it alive.
 type trackedSource struct {
 	relay.Source
-	ch *Channel
+	once sync.Once
+	out  chan *av.Packet
+	done chan struct{}
+	ch   *Channel
 }
 
 func (s *trackedSource) Codecs() []av.CodecData {
@@ -244,6 +258,9 @@ func (s *trackedSource) Bitrate() int64 {
 
 func (s *trackedSource) Close() {
 	s.ch.mu.Lock()
+	close(s.done)
+	m := s.ch.meter
+	s.ch.meter = meter{Metrics: Metrics{Errors: m.Errors, Reconnects: m.Reconnects}}
 	s.ch.codecs = nil
 	s.ch.mu.Unlock()
 	s.Source.Close()
