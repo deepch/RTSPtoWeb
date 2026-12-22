@@ -505,6 +505,37 @@
     }
   }
 
+  const cameraSort = document.getElementById('camera-sort');
+  if (cameraSort) {
+    const grid = document.getElementById('stream-grid');
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    const sortCards = () => {
+      const byName = cameraSort.value.startsWith('name');
+      const sign = cameraSort.value.endsWith('-desc') ? -1 : 1;
+      const cards = Array.from(grid.children, card => ({
+        card, id: card.dataset.uuid, name: card.querySelector('.caption a').textContent,
+      }));
+      cards.sort((a, b) => {
+        const name = byName ? collator.compare(a.name, b.name) : 0;
+        return sign * (name || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      });
+      // Keep iframe sessions alive. Older browsers can reorder visually only.
+      cards.forEach(({ card }, i) => {
+        if (!grid.moveBefore) card.style.order = i;
+        else if (grid.children[i] !== card) grid.moveBefore(card, grid.children[i]);
+      });
+    };
+    try {
+      const saved = localStorage.getItem('cameraSort');
+      if ([...cameraSort.options].some(option => option.value === saved)) cameraSort.value = saved;
+    } catch {}
+    sortCards();
+    cameraSort.onchange = () => {
+      sortCards();
+      try { localStorage.setItem('cameraSort', cameraSort.value); } catch {}
+    };
+  }
+
   document.addEventListener('click', async (event) => {
     const ask = event.target.closest('[data-ask-delete]');
     const cancel = event.target.closest('[data-cancel-delete]');
@@ -529,6 +560,7 @@
       const left = document.querySelectorAll('#stream-grid [data-uuid]').length;
       const count = document.querySelector('[data-stream-count]');
       if (count) count.textContent = String(left);
+      if (left < 2) cameraSort?.remove();
       if (!left) {
         document.getElementById('stream-grid')?.classList.add('hidden');
         const empty = document.getElementById('stream-empty');

@@ -1,6 +1,14 @@
 {{ template "head.tmpl" . }}
 <main class="cameras">
   <h1>Cameras <span data-stream-count>{{ len .streams }}</span></h1>
+  {{ if gt (len .streams) 1 }}
+  <select id="camera-sort" aria-label="Sort cameras">
+    <option value="id">ID ↑</option>
+    <option value="id-desc">ID ↓</option>
+    <option value="name">Name A–Z</option>
+    <option value="name-desc">Name Z–A</option>
+  </select>
+  {{ end }}
   {{ template "cards.tmpl" . }}
 </main>
 {{ template "foot.tmpl" . }}
