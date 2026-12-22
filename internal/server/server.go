@@ -61,7 +61,8 @@ type Server struct {
 	mux     *http.ServeMux
 	handler http.Handler
 	token   *http.Client
-	sec     security    // trusted proxies and the token cache (middleware.go)
+	sec     security // trusted proxies and the token cache (middleware.go)
+	clients clientSessions
 	viewers viewerCount // WebRTC and MSE viewers per channel, for max_viewers
 	hls     hlsState
 
@@ -116,6 +117,8 @@ func New(reg *streams.Registry, opts Options) *Server {
 func (s *Server) routes() {
 	s.api("GET /server/settings", s.serverSettings)
 	s.api("POST /server/settings", s.serverSettings)
+	s.api("GET /clients", s.listClients)
+	s.api("DELETE /client/delete/{id}", s.sameSite(s.endClient))
 	s.api("GET /streams", s.streamsList)
 	s.api("POST /streams/multi/control/add", s.streamsMultiAdd)
 	s.api("POST /streams/multi/control/delete", s.streamsMultiDelete)
