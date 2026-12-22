@@ -10,8 +10,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
+
+	"github.com/deepch/RTSPtoWeb/internal/config"
 )
 
 // The proto values master sent to the token backend.
@@ -58,6 +61,7 @@ type tokenResponse struct {
 // tokenAuth asks the token backend before h when token.enable is set. A
 // refusal is 401 when the request had no ?token= and 403 when it had one,
 // in the envelope; master answered 200 with an empty body (plan 1.4.1).
+// A granted answer is reused for token.cache_ttl (tokencache.go).
 func (s *Server) tokenAuth(proto string, h http.Handler) http.Handler {
 	t := s.opts.Config.Server.Token
 	if !t.Enable {
@@ -65,13 +69,20 @@ func (s *Server) tokenAuth(proto string, h http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := r.URL.Query().Get("token")
-		if err := s.askToken(r, t.Backend, tokenRequest{
+		req := tokenRequest{
 			Proto:   proto,
 			Stream:  r.PathValue("uuid"),
 			Channel: r.PathValue("channel"),
 			Token:   token,
-			IP:      clientIP(r),
-		}); err != nil {
+			IP:      clientIP(r, s.sec.proxies),
+		}
+		// An empty token is never cached: the backend may let anonymous
+		// viewers in by address or time, and that answer must stay fresh.
+		if token != "" && s.sec.tokens.granted(req) {
+			h.ServeHTTP(w, r)
+			return
+		}
+		if err := s.askToken(r, t.Backend, req); err != nil {
 			code := http.StatusForbidden
 			if token == "" {
 				code = http.StatusUnauthorized
@@ -79,6 +90,9 @@ func (s *Server) tokenAuth(proto string, h http.Handler) http.Handler {
 			slog.Info("http: token refused", "proto", proto, "path", r.URL.Path, "err", err)
 			writeJSON(w, code, message{Status: 0, Payload: errUnauthorized.Error()})
 			return
+		}
+		if token != "" {
+			s.sec.tokens.grant(req)
 		}
 		h.ServeHTTP(w, r)
 	})
@@ -114,24 +128,92 @@ func (s *Server) askToken(r *http.Request, backend string, req tokenRequest) err
 	return nil
 }
 
-// clientIP is the ip sent to the token backend, found as gin's ClientIP
-// found it in master (all proxies trusted): the first address of
-// X-Forwarded-For, then X-Real-IP, then the peer address.
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		first, _, _ := strings.Cut(xff, ",")
-		if ip := net.ParseIP(strings.TrimSpace(first)); ip != nil {
-			return ip.String()
-		}
+// security holds what the authorization middleware needs, built once by
+// New from the server settings.
+type security struct {
+	proxies []netip.Prefix // trusted_proxies
+	tokens  *tokenCache
+}
+
+func newSecurity(cfg config.Server) security {
+	proxies, err := cfg.Proxies()
+	if err != nil {
+		// Normalize refuses such a config; a Config built in code that
+		// skipped it trusts no proxy.
+		slog.Error("http: trusted_proxies ignored, no proxy is trusted", "err", err)
+		proxies = nil
 	}
-	if ip := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); ip != nil {
-		return ip.String()
-	}
+	return security{proxies: proxies, tokens: newTokenCache(cfg.Token.TTL(), tokenCacheSize)}
+}
+
+// clientIP is the ip sent to the token backend. X-Forwarded-For and
+// X-Real-IP are believed only from a trusted proxy (trusted_proxies), so a
+// viewer cannot forge them:
+//
+//   - a peer that is not a trusted proxy is the client, headers ignored;
+//   - otherwise X-Forwarded-For is read from right to left, skipping
+//     trusted proxies; the first untrusted address is the client, and the
+//     leftmost one when all are trusted;
+//   - a malformed entry stops the walk: everything to its right was a
+//     trusted proxy, so no client was found and the peer address is used;
+//   - X-Real-IP is read only when X-Forwarded-For is empty.
+//
+// Master took the first X-Forwarded-For address from anybody (gin
+// ClientIP with all proxies trusted).
+func clientIP(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	return host
+	peer, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	peer = peer.Unmap()
+	if !isTrusted(peer, trusted) {
+		return peer.String()
+	}
+	if xff := strings.Join(r.Header.Values("X-Forwarded-For"), ","); strings.TrimSpace(xff) != "" {
+		hops := strings.Split(xff, ",")
+		var leftmost netip.Addr
+		for i := len(hops) - 1; i >= 0; i-- {
+			a, ok := parseHop(hops[i])
+			if !ok {
+				return peer.String()
+			}
+			if !isTrusted(a, trusted) {
+				return a.String()
+			}
+			leftmost = a
+		}
+		return leftmost.String()
+	}
+	if a, ok := parseHop(r.Header.Get("X-Real-IP")); ok {
+		return a.String()
+	}
+	return peer.String()
+}
+
+// parseHop parses one X-Forwarded-For entry: an IP, or an IP with a port
+// as some proxies write it.
+func parseHop(v string) (netip.Addr, bool) {
+	v = strings.TrimSpace(v)
+	if a, err := netip.ParseAddr(v); err == nil {
+		return a.Unmap(), true
+	}
+	if ap, err := netip.ParseAddrPort(v); err == nil {
+		return ap.Addr().Unmap(), true
+	}
+	return netip.Addr{}, false
+}
+
+func isTrusted(a netip.Addr, trusted []netip.Prefix) bool {
+	for _, p := range trusted {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }
 
 // recoverPanics turns a panic in a handler into a 500 in the envelope.

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/deepch/RTSPtoWeb/internal/config"
+	"github.com/deepch/RTSPtoWeb/internal/push"
 	"github.com/deepch/RTSPtoWeb/internal/server"
 	"github.com/deepch/RTSPtoWeb/internal/streams"
 )
@@ -44,7 +45,9 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	reg := streams.New(ctx, streams.Options{Defaults: cfg.ChannelDefaults})
+	// RTMP push (stage 9): the pushers of a channel run with it.
+	pusher := push.NewManager(push.Options{Logf: func(format string, args ...any) { slog.Info(fmt.Sprintf(format, args...)) }})
+	reg := streams.New(ctx, streams.Options{Defaults: cfg.ChannelDefaults, Output: pusher.Run})
 	for id, s := range cfg.Streams {
 		if err := reg.AddStream(id, s); err != nil {
 			cancel()
@@ -68,7 +71,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		slog.Info("WebRTC on one port, UDP and TCP", "port", port)
 	}
 
-	srv := server.New(reg, server.Options{Config: cfg, ConfigPath: path, WebRTC: webrtcOpts})
+	srv := server.New(reg, server.Options{Config: cfg, ConfigPath: path, WebRTC: webrtcOpts, Push: pusher})
 	httpSrv := &http.Server{Addr: cfg.Server.HTTPPort, Handler: srv, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: idleTimeout}
 	httpsSrv, acme, err := newHTTPSServer(cfg.Server, srv)
 	if err != nil {
@@ -108,8 +111,9 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 }
 
 // shutdown stops the channels and the HTTP servers, then waits for the
-// recordings of save/mp4 to write their MP4 index and for the HLS sessions
-// to end. The channels stopping ends the recordings; ctx bounds the whole
+// channels and their RTMP pushes to close, for the recordings of save/mp4
+// to write their MP4 index and for the HLS sessions to end. The channels
+// stopping ends the recordings and the pushes; ctx bounds the whole
 // shutdown.
 func shutdown(ctx context.Context, cancel context.CancelFunc, servers []*http.Server, srv *server.Server, reg *streams.Registry) error {
 	cancel()
@@ -119,9 +123,9 @@ func shutdown(ctx context.Context, cancel context.CancelFunc, servers []*http.Se
 			err = serr
 		}
 	}
-	reg.Wait()
 	saved := make(chan struct{})
 	go func() {
+		reg.Wait()
 		srv.Close()
 		srv.Wait()
 		close(saved)
@@ -129,7 +133,7 @@ func shutdown(ctx context.Context, cancel context.CancelFunc, servers []*http.Se
 	select {
 	case <-saved:
 	case <-ctx.Done():
-		slog.Warn("shutdown: recordings or HLS sessions still running, MP4 files may be incomplete")
+		slog.Warn("shutdown: channels, RTMP pushes, recordings or HLS sessions still running, MP4 files may be incomplete")
 	}
 	return err
 }

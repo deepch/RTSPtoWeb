@@ -10,8 +10,9 @@ import (
 const maskedPassword = "***"
 
 // secretParams are query parameters whose values are masked like the
-// userinfo password (compared without case).
-var secretParams = []string{"password", "pass", "pwd"}
+// userinfo password (compared without case). passwd, secret and token are
+// used by some cameras and RTSP gateways for the same purpose.
+var secretParams = []string{"password", "pass", "pwd", "passwd", "secret", "token"}
 
 // errPasswordRequired refuses a masked or missing password for an address
 // the stored password does not belong to.
@@ -93,8 +94,8 @@ func secretParam(p string) (key, value string, ok bool) {
 	return "", "", false
 }
 
-// maskURL hides the password in the userinfo and in password, pass and
-// pwd query parameters: rtsp://user:***@host/path?pwd=***.
+// maskURL hides the password in the userinfo and in the secretParams
+// query parameters: rtsp://user:***@host/path?pwd=***.
 func maskURL(u string) string {
 	prefix, user, pass, rest, hasUser, hasPass := splitURL(u)
 	if hasPass && pass != "" {
@@ -114,7 +115,7 @@ func maskURL(u string) string {
 // keepPassword returns the URL to store when a client sends newURL for a
 // channel that had oldURL. A userinfo password that is *** (the masked
 // value the API gave out), missing or empty stands for the stored one, and
-// so does a password query parameter with the value ***. They are put back
+// so does a secretParams query parameter with the value ***. They are put back
 // only when scheme, user and host:port are those of oldURL; path and query
 // may change. For another address such a URL is refused, so a stored
 // password never goes to a host the client chose. A new password, or a URL

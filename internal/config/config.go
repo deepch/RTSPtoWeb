@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -79,6 +80,40 @@ type Server struct {
 	// limits cannot be turned off.
 	SaveMaxPerChannel int `json:"save_max_per_channel,omitempty"`
 	SaveMaxTotal      int `json:"save_max_total,omitempty"`
+	// TrustedProxies lists the proxies, as CIDRs or IPs, whose
+	// X-Forwarded-For and X-Real-IP headers name the client sent to the
+	// token backend. Missing means DefaultTrustedProxies (a proxy on the
+	// same host); an empty list trusts nobody. A pointer, so that an
+	// explicit [] survives a save. See Proxies.
+	TrustedProxies *[]string `json:"trusted_proxies,omitempty"`
+}
+
+// DefaultTrustedProxies are trusted when trusted_proxies is missing, so
+// nginx on the same host keeps working.
+var DefaultTrustedProxies = []string{"127.0.0.1/32", "::1/128"}
+
+// Proxies parses trusted_proxies, or DefaultTrustedProxies when it is
+// missing. A bare IP is a single-address prefix.
+func (s Server) Proxies() ([]netip.Prefix, error) {
+	list := DefaultTrustedProxies
+	if s.TrustedProxies != nil {
+		list = *s.TrustedProxies
+	}
+	out := make([]netip.Prefix, 0, len(list))
+	for _, v := range list {
+		v = strings.TrimSpace(v)
+		if p, err := netip.ParsePrefix(v); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(v)
+		if err != nil {
+			return nil, fmt.Errorf("config: trusted_proxies: %q is not a CIDR or an IP", v)
+		}
+		a = a.Unmap()
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out, nil
 }
 
 // The defaults of the save/mp4 limits.
@@ -135,6 +170,23 @@ func (s Server) checkSave() error {
 type Token struct {
 	Enable  bool   `json:"enable,omitempty"`
 	Backend string `json:"backend,omitempty"`
+	// CacheTTL is how long a granted answer of the backend is reused, a Go
+	// duration. Empty means DefaultTokenCacheTTL; "0" turns the cache off.
+	// A revoked token keeps working until its entry expires.
+	CacheTTL string `json:"cache_ttl,omitempty"`
+}
+
+// DefaultTokenCacheTTL is used when token.cache_ttl is empty.
+const DefaultTokenCacheTTL = 10 * time.Second
+
+// TTL returns cache_ttl: DefaultTokenCacheTTL when it is empty, 0 when the
+// cache is off. Normalize has checked it.
+func (t Token) TTL() time.Duration {
+	if strings.TrimSpace(t.CacheTTL) == "" {
+		return DefaultTokenCacheTTL
+	}
+	d, _ := time.ParseDuration(strings.TrimSpace(t.CacheTTL))
+	return d
 }
 
 // Stream is a named group of channels.
@@ -159,10 +211,15 @@ type Channel struct {
 	DisableAudio bool
 	// InsecureTLS accepts any certificate for rtsps:// (self-signed cameras).
 	InsecureTLS bool
+	// ONVIF is the camera's ONVIF device, used for the poster. Optional.
+	ONVIF *ONVIF
 	// UDP asks the camera for RTP over UDP instead of TCP.
 	UDP bool
 	// MaxViewers limits the browsers watching at once; 0 is no limit.
 	MaxViewers int
+	// Push lists the RTMP servers the channel is published to (stage 9,
+	// see push.go). channel_defaults does not fill it.
+	Push []Push
 }
 
 // DefaultAddr is used when no listen address is configured.
@@ -220,6 +277,14 @@ func (c *Config) Normalize() error {
 	if err := c.Server.checkSave(); err != nil {
 		errs = append(errs, err)
 	}
+	if _, err := c.Server.Proxies(); err != nil {
+		errs = append(errs, err)
+	}
+	if v := strings.TrimSpace(c.Server.Token.CacheTTL); v != "" {
+		if d, err := time.ParseDuration(v); err != nil || d < 0 {
+			errs = append(errs, fmt.Errorf("config: token.cache_ttl %q is not a duration such as \"10s\" (\"0\" turns the cache off)", c.Server.Token.CacheTTL))
+		}
+	}
 	for _, id := range slices.Sorted(maps.Keys(c.Streams)) {
 		if err := c.CheckStream(id, c.Streams[id]); err != nil {
 			errs = append(errs, err)
@@ -250,18 +315,28 @@ func (c *Config) CheckChannel(streamID, id string, ch Channel) error {
 	if strings.TrimSpace(ch.URL) == "" {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q has no url", streamID, id))
 	}
+	if ch.ONVIF != nil && !validONVIFHost(ch.ONVIF.Host) {
+		errs = append(errs, fmt.Errorf("config: stream %q channel %q: onvif host must be a host[:port] or an http(s) URL without user information", streamID, id))
+	}
 	if ch.RetrySeconds < 0 || ch.RetrySeconds > 3600 || ch.PacketTimeoutSeconds < 0 || ch.PacketTimeoutSeconds > 3600 {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q: retry and packet timeout must be 0 to 3600 seconds", streamID, id))
 	}
 	if ch.MaxViewers < 0 {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q: max_viewers must not be negative", streamID, id))
 	}
+	for i, p := range ch.Push {
+		if err := p.Check(); err != nil {
+			errs = append(errs, fmt.Errorf("config: stream %q channel %q: push %d: %w", streamID, id, i, err))
+		}
+	}
 	return errors.Join(errs...)
 }
 
 // Effective returns ch with channel_defaults applied: a default fills an
 // empty string or zero number, a flag is on when the channel or the
-// defaults turn it on, and audio is on when either has "audio": true.
+// defaults turn it on, and audio is on when either has "audio": true. The
+// push targets are the channel's own: one stream key belongs to one
+// channel.
 //
 // This differs from master on purpose: there mergo let a set default
 // replace the channel's own value. Here name, url and max_viewers of the
