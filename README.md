@@ -21,6 +21,8 @@ Watch IP cameras in a browser. One Go binary serves the UI and delivers the orig
 
 ## Quick start
 
+[Players](docs/recovery.md) reconnect automatically. Enable main/sub switching per camera in Automatic quality.
+
 Use Go 1.26.10 or later. Run from this checkout with a new local file. The example starts without a camera.
 
 ```bash

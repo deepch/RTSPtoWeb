@@ -153,7 +153,12 @@ function initWall(attachPlayback) {
     return pair && ids?.includes(pair.main) && ids.includes(pair.sub) && pair.main !== pair.sub ? pair : null;
   };
   function configure(pair) {
-    if (!active.camera || (pair && pair.main === pair.sub)) return;
+    if (!active.camera) return;
+    if (pair && pair.main === pair.sub) {
+      note.textContent = 'Select two different channels.';
+      return;
+    }
+    byID('quality').open = false;
     if (pair) pairs.set(active.camera.uuid, pair);
     else pairs.delete(active.camera.uuid);
     write('cameraQuality', Object.fromEntries(pairs));
@@ -315,8 +320,8 @@ function initWall(attachPlayback) {
       const large = cell.classList.contains('large') || document.fullscreenElement === cell || (cols === 1 && rows === 1);
       const desired = pair ? (large ? pair.main : pair.sub) : t.camera?.channel;
       const key = pair ? JSON.stringify([pair, desired]) : '';
-      if (same(entry.camera, t.camera) && entry.key === key) continue;
       clearTimeout(entry.switchTimer);
+      if (same(entry.camera, t.camera) && entry.key === key) continue;
       if (same(entry.camera, t.camera) && entry.camera && entry.key && key && !entry.ready) {
         entry.switchTimer = setTimeout(() => {
           entry.ready = true;
@@ -337,8 +342,9 @@ function initWall(attachPlayback) {
         video.replaceWith(next);
       }
       entry.stop = null;
+      const paused = cell.dataset.state === 'paused' && entry.camera?.uuid === t.camera?.uuid;
       entry.camera = t.camera;
-      cell.dataset.state = '';
+      cell.dataset.state = paused ? 'paused' : '';
       cell.dataset.player = t.camera?.playerType || 'none';
       if (t.camera) {
         const { uuid, channel, playerType } = t.camera;
@@ -656,7 +662,7 @@ function initWall(attachPlayback) {
   picker.onclick = (e) => {
     const choice = e.target.closest('[data-pick]');
     if (choice) {
-      change(selected, source({ ...choice.dataset, playerType: selected.camera?.playerType || mode.value }));
+      change(selected, source({ ...choice.dataset, manual:true, playerType: selected.camera?.playerType || mode.value }));
       trigger = nodes.get(selected).cell.querySelector('[data-replace]');
     }
     if (choice || e.target === picker || e.target.closest('[data-picker-close]')) picker.close();

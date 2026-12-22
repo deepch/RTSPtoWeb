@@ -191,7 +191,7 @@
         hls.loadSource(url);
         hls.attachMedia(video);
         hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (hls === current && data && data.fatal) schedule('HLS error', data.response?.code);
+          if (hls === current && data && (data.fatal || [401,403].includes(data.response?.code))) schedule('HLS error', data.response?.code);
         });
         return;
       }
@@ -199,7 +199,7 @@
         video.src = url;
         return;
       }
-      schedule('This browser cannot play HLS');
+      queueMicrotask(() => schedule('This browser cannot play HLS', 415));
     };
     open();
     return stop;
@@ -452,6 +452,7 @@
       stage.dataset.channelPlaying = channel;
       const url = mediaURL(uuid, channel, kind);
       let last = performance.now(), progress = 0, stable = last;
+      let position = 0;
       const fail = async (reason, status) => {
         if (generation !== id) return;
         cancel();
@@ -468,21 +469,24 @@
           } catch {}
         }
         if (pending !== generation) return;
+        if (status === 415) return showError(stage, reason);
         if (status === 401 || status === 403) return showError(stage, 'Access denied');
         if (alternate) channel = channel === preferred ? alternate : preferred;
-        const seconds = Math.min(30, Math.ceil((0.6 + Math.random() * 0.4) * 2 ** Math.min(++attempts, 5)));
+        const seconds = Math.ceil((0.5 + Math.random() * 0.5) * Math.min(30, 2 ** Math.min(++attempts, 5)));
         showError(stage, reason + ' · Retry in ' + seconds + 's');
         timer = setTimeout(run, seconds * 1000);
       };
       watchdog = setInterval(() => {
         const now = performance.now();
         const frames = video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime;
-        if (frames !== progress) {
+        if (frames !== progress && video.currentTime !== position) {
+          position = video.currentTime;
           progress = frames;
           last = now;
-          if (now - stable > 15000) attempts = 0;
-        } else if (now - last > (stage.dataset.state === 'live' ? 12000 : 35000)) {
-          fail('Playback stalled');
+          if (now - stable > 15000 && stage.dataset.state === 'live') attempts = 0;
+        } else {
+          stable = now;
+          if (now - last > (stage.dataset.state === 'live' ? 12000 : 35000)) fail('Playback stalled');
         }
       }, 1000);
       try {
@@ -505,7 +509,8 @@
       pause.textContent = 'Resume';
     };
     bindChrome(stage, restart);
-    restart();
+    if (stage.dataset.state === 'paused') pause.textContent = 'Resume';
+    else restart();
     return () => {
       if (pause) pause.onclick = null;
       unwatch();
