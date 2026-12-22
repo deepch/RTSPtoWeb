@@ -18,16 +18,16 @@
         const videoEl = document.querySelector('#hls-video')
         const hlsUrl = document.querySelector('#hls-url').value
 
-        if (Hls.isSupported()) {
+        if (window.Hls && Hls.isSupported()) {
           const hls = new Hls()
           hls.loadSource(hlsUrl)
           hls.attachMedia(videoEl)
-        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
           videoEl.src = hlsUrl
         }
       })
     </script>
 
-    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <script src="http://127.0.0.1:8083/static/plugins/hlsjs/hls.min.js"></script>
   </body>
 </html>

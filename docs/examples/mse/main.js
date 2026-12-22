@@ -68,7 +68,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   // fix stalled video in safari
   videoEl.addEventListener('pause', () => {
-    if (videoEl.currentTime > videoEl.buffered.end(videoEl.buffered.length - 1)) {
+    if (videoEl.buffered.length && videoEl.currentTime > videoEl.buffered.end(videoEl.buffered.length - 1)) {
       videoEl.currentTime = videoEl.buffered.end(videoEl.buffered.length - 1) - 0.1
       videoEl.play()
     }

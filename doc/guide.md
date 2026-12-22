@@ -4,7 +4,7 @@
 
 ## Install
 
-This guide follows the [viewer changes](https://github.com/deepch/RTSPtoWeb/pull/645), not an image tagged latest. To build the integrated branch, fetch the PR head.
+This guide follows the [viewer changes](https://github.com/deepch/RTSPtoWeb/pull/645), not an image tagged latest. Fetch the refactor branch to build the integrated code.
 
 ```bash
 git clone https://github.com/deepch/RTSPtoWeb
