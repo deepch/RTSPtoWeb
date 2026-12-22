@@ -67,7 +67,8 @@ func (s *Server) channelAdd(w http.ResponseWriter, r *http.Request) {
 
 // channelEdit is POST /stream/{uuid}/channel/{channel}/edit: the channel is
 // replaced and restarts, the others keep running. A URL with the masked
-// password keeps the stored one.
+// password keeps the stored one, and so do push targets with the masked
+// stream key (api_push.go).
 func (s *Server) channelEdit(w http.ResponseWriter, r *http.Request) {
 	id, n := r.PathValue("uuid"), r.PathValue("channel")
 	var ch config.Channel
@@ -84,11 +85,17 @@ func (s *Server) channelEdit(w http.ResponseWriter, r *http.Request) {
 		if !found {
 			return errStreamNotFound
 		}
+		if err := keepONVIF(&ch, old); err != nil {
+			return badRequest{err}
+		}
 		url, err := keepPassword(ch.URL, old.URL)
 		if err != nil {
 			return badRequest{err}
 		}
 		ch.URL = url
+		if ch.Push, err = keepPushes(ch.Push, old.Push); err != nil {
+			return badRequest{err}
+		}
 		if err := s.checkChannel(id, n, ch); err != nil {
 			return err
 		}

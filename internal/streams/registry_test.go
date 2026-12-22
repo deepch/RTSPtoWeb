@@ -410,3 +410,63 @@ func TestShutdown(t *testing.T) {
 		t.Error("channels not stopped")
 	}
 }
+
+// SetPush changes the push targets without restarting the source; Output
+// runs once per started channel and Wait waits for it.
+func TestSetPushAndOutput(t *testing.T) {
+	d := newFakeDial(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	var mu sync.Mutex
+	outputs := 0
+	reg := New(ctx, Options{Relay: relay.Options{Dial: d.dial, RetryDelay: 10 * time.Millisecond, Logf: func(string, ...any) {}},
+		Output: func(c *Channel) {
+			mu.Lock()
+			outputs++
+			mu.Unlock()
+			<-c.Done()
+		}})
+	a := []config.Push{{URL: "rtmp://a/live/k"}}
+	if err := reg.AddStream("s", config.Stream{Channels: map[string]config.Channel{"0": {URL: "rtsp://cam", Push: a}}}); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := reg.Channel("s", "0")
+	got, changed := c.Push()
+	if len(got) != 1 || got[0] != a[0] {
+		t.Fatalf("Push = %+v", got)
+	}
+	got[0].URL = "changed by the caller"
+	if p, _ := c.Push(); p[0] != a[0] {
+		t.Error("Push returned the channel's own slice")
+	}
+	b := []config.Push{{URL: "rtmp://b/live/k", Audio: config.AudioNone}}
+	if err := reg.SetPush("s", "0", b); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changed:
+	default:
+		t.Error("the change was not signalled")
+	}
+	if p, _ := c.Push(); len(p) != 1 || p[0] != b[0] || c.Config().Push[0] != b[0] {
+		t.Errorf("after SetPush: %+v", p)
+	}
+	if st, _ := reg.Stream("s"); st.Channels["0"].Push[0] != b[0] {
+		t.Errorf("registry config: %+v", st)
+	}
+	if c2, _ := reg.Channel("s", "0"); c2 != c {
+		t.Error("SetPush restarted the channel")
+	}
+	if err := reg.SetPush("s", "9", b); !errors.Is(err, ErrChannelNotFound) {
+		t.Errorf("unknown channel: %v", err)
+	}
+	if err := reg.SetPush("x", "0", b); !errors.Is(err, ErrStreamNotFound) {
+		t.Errorf("unknown stream: %v", err)
+	}
+	cancel()
+	reg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if outputs != 1 || d.count("rtsp://cam") > 1 {
+		t.Errorf("outputs %d, dials %d", outputs, d.count("rtsp://cam"))
+	}
+}
