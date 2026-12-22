@@ -1,9 +1,10 @@
 package server
 
 import (
-	"github.com/deepch/RTSPtoWeb/internal/onvif/onviftest"
 	"strings"
 	"testing"
+
+	"github.com/deepch/RTSPtoWeb/internal/onvif/onviftest"
 )
 
 func TestPTZ(t *testing.T) {
@@ -14,6 +15,9 @@ func TestPTZ(t *testing.T) {
 		t.Fatal(r.code)
 	}
 	if r := e.do("POST", path, "{}", "Authorization", "Basic dTpw"); r.code != 403 {
+		t.Fatal(r.code)
+	}
+	if r := e.do("POST", path, `{"action":"left","profile":"main"}`, "Authorization", "Basic dTpw", "X-PTZ", "1", "Sec-Fetch-Site", "cross-site"); r.code != 403 {
 		t.Fatal(r.code)
 	}
 	for _, a := range []string{"profiles", "presets", "left", "in", "stop", "goto"} {

@@ -54,6 +54,8 @@ flowchart LR
 
 ## Configuração
 
+[O controle PTZ](docs/ptz.md) requer credenciais de administração e uma câmera ONVIF.
+
 Substitua o endereço pelo da sua câmera. Uma lista ICE vazia desativa STUN e TURN externos. Para acessar remotamente, configure autenticação, HTTPS e candidatos ICE acessíveis.
 
 ```json

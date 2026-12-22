@@ -14,7 +14,7 @@
       return (await r.json()).payload;
     } catch {
       status.textContent = 'PTZ command unavailable';
-      return {};
+      return null;
     }
   }
   let moving;
@@ -30,7 +30,7 @@
       b.setPointerCapture(e.pointerId);
       const current = moving = {token:profile.value};
       async function move() {
-        await send(b.dataset.motion, current.token);
+        if (!await send(b.dataset.motion, current.token)) return stop();
         if (moving === current) current.timer = setTimeout(move, 500);
         else send('stop', current.token);
       }
@@ -47,7 +47,7 @@
     const token = profile.value;
     const items = await send('presets', token);
     if (profile.value !== token) return;
-    for (const [id,name] of Object.entries(items)) {
+    for (const [id,name] of Object.entries(items || {})) {
       const button = document.createElement('button');
       button.textContent = name || id;
       button.onclick = () => send('goto',token,id);
@@ -58,7 +58,7 @@
     if (!panel.open) return stop();
     if (profile.length) return;
     const items = await send('profiles');
-    for (const [id,name] of Object.entries(items)) profile.add(new Option(name || id,id));
+    for (const [id,name] of Object.entries(items || {})) profile.add(new Option(name || id,id));
     if (profile.length) {
       panel.querySelector('fieldset').disabled = false;
       profile.onchange();

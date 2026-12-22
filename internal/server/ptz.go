@@ -1,8 +1,11 @@
 package server
 
 import (
-	"github.com/deepch/RTSPtoWeb/internal/onvif"
+	"encoding/json"
+	"io"
 	"net/http"
+
+	"github.com/deepch/RTSPtoWeb/internal/onvif"
 )
 
 func (s *Server) controlCamera(w http.ResponseWriter, r *http.Request) {
@@ -19,9 +22,21 @@ func (s *Server) controlCamera(w http.ResponseWriter, r *http.Request) {
 	}
 	var cmd onvif.Command
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
-	if err := decode(w, r, &cmd); err != nil || !cmd.Valid() {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&cmd) != nil || decoder.Decode(new(any)) != io.EOF || !cmd.Valid() {
 		w.WriteHeader(400)
 		return
+	}
+	// Keep Stop available even while camera discovery or moves are busy.
+	if cmd.Action != "stop" {
+		select {
+		case s.onvif.posters <- struct{}{}:
+			defer func() { <-s.onvif.posters }()
+		default:
+			w.WriteHeader(429)
+			return
+		}
 	}
 	result, err := onvif.Control(r.Context(), credentials(cfg), s.opts.ONVIF.Camera, cmd)
 	if err != nil {
