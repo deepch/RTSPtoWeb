@@ -5,12 +5,14 @@ const assert = require('node:assert/strict');
   const b = await chromium.launch({ channel: process.env.CHROME_CHANNEL });
   try {
     for (const [width, height] of [
+      [1280, 720],
       [1440, 900],
+      [1920, 1080],
       [390, 844],
       [320, 720],
       [844, 390],
     ]) {
-      const mobile = width !== 1440;
+      const mobile = width < 980;
       const p = await b.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: true });
       p.setDefaultTimeout(9000);
       let opens = 0;
@@ -21,6 +23,18 @@ const assert = require('node:assert/strict');
       await all();
       const tile = p.locator('.tile').nth(1);
       const first = p.locator('.tile').first();
+      if (!mobile) {
+        const heading = await p.locator('.live-tools h1').boundingBox();
+        const grid = await p.locator('#grid').boundingBox();
+        const controls = await p.locator('#active-tools').boundingBox();
+        const rail = await p.locator('#library').boundingBox();
+        assert.equal(rail.x, 0);
+        assert.equal(heading.x, grid.x);
+        assert.equal(controls.x, grid.x);
+        assert(grid.x - rail.width <= 24 && grid.x >= rail.width);
+        assert(width - grid.x - grid.width <= 24);
+        assert(controls.y + controls.height <= height);
+      }
       const name = await first.locator('[data-replace]').textContent();
       const next = await tile.locator('[data-replace]').textContent();
       if (mobile) await tile.locator('video').tap();
@@ -53,6 +67,15 @@ const assert = require('node:assert/strict');
       await p.click('#saved-views button');
       await all();
       assert.equal(opens, 13);
+      if (!mobile) {
+        await p.click('#layout-toggle');
+        await p.selectOption('#grid-size', '1');
+        await p.click('#layout-toggle');
+        const grid = await p.locator('#grid').boundingBox();
+        const heading = await p.locator('.live-tools h1').boundingBox();
+        assert.equal(grid.x, heading.x);
+        assert(grid.width <= 560 && grid.x <= 264);
+      }
       console.log(width, 'passed');
       await p.close();
     }

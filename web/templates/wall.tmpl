@@ -3,7 +3,7 @@
   <input type="search" id="library-search" placeholder="Search cameras" aria-label="Search camera library">
   <p id="destination"></p>
   <div id="library-items"></div>
-  <a href="/ui/stream/list">Manage cameras ↗</a>
+  <a href="/ui/stream/list" class="manage-link">Manage cameras ↗</a>
   <div class="rail-label">Saved views</div>
   <div id="saved-views"></div>
   <button id="save-view">＋ Save current view</button>
@@ -13,12 +13,14 @@
   <button id="library-toggle" aria-label="Toggle camera library" title="Camera library" aria-controls="library" aria-expanded="true">
     <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="3"/><path d="M8 3v14"/></svg>
   </button>
-  <strong>Live view</strong>
+  <h1>{{ if eq .page "index" }}Live view{{ else }}Multiview{{ end }}</h1>
   <button id="layout-toggle" aria-controls="layout-panel" aria-expanded="false">▦ Layout <span></span> ⌄</button>
-  <button id="edit-toggle" aria-pressed="false">Edit</button>
+  <button id="edit-toggle" aria-pressed="false">Edit<span> grid</span></button>
   <button id="grid-fullscreen" title="Fullscreen" aria-label="Fullscreen">⛶</button>
   <button id="more-grid" aria-label="More actions" aria-expanded="false" aria-controls="more-panel">•••</button>
   <div id="more-panel" hidden>
+    <a href="/">Live view</a>
+    <a href="/ui/stream/add">Add camera</a>
     <a href="/ui/stream/list">Manage cameras</a>
     <a href="/ui/multiview">Multiview</a>
     <a href="/ui/settings">Server Settings</a>
@@ -26,7 +28,7 @@
 </div>
 <div id="layout-panel" hidden>
 <div class="wall-header">
-  <h1>Multiview</h1>
+  <h2>Layouts</h2>
   <select id="layouts" aria-label="Saved layouts"><option value="">Saved layouts</option></select>
   <button id="save-layout" class="primary">Save layout</button>
   {{ if ne .page "fullscreenmulti" }}<a href="/ui/multiview/full?controls">Open wall</a>{{ else }}<a href="/ui/multiview">Close</a>{{ end }}
@@ -63,6 +65,7 @@
   <section id="active-tools" aria-label="Selected tile">
     <button id="switch-camera" title="Change camera"><span id="tile-number"></span><span id="active-name" aria-live="polite"></span></button>
     <select data-channel-select aria-label="Channel"></select>
+    <span class="protocol-label">Protocol</span>
     <div id="protocols" role="group" aria-label="Protocol"></div>
     <button data-expand-tile aria-label="Expand" title="Expand">⤢</button>
     <button data-actions aria-label="Tile actions" title="Tile actions">•••</button>
