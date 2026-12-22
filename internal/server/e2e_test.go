@@ -276,3 +276,34 @@ func waitViewers(t *testing.T, ch *streams.Channel, want int) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+// A later HTTP request must never change which channel an earlier peer
+// releases. The old asynchronous handler read recycled route parameters.
+func TestWebRTCCleanupAcrossChannels(t *testing.T) {
+	if testing.Short() {
+		t.Skip("WebRTC end-to-end test")
+	}
+	e := newHLSEnv(t, hlsCams)
+	ts := httptest.NewServer(e.srv)
+	defer ts.Close()
+	first, _ := e.reg.Channel("cam", "0")
+	second, _ := e.reg.Channel("lazy", "0")
+	for range 2 {
+		a := dialPlayer(t, ts.URL, "cam", "0")
+		b := dialPlayer(t, ts.URL, "lazy", "0")
+		waitViewers(t, first, 1)
+		waitViewers(t, second, 1)
+		a.pc.Close()
+		waitViewers(t, first, 0)
+		if second.Status().Viewers != 1 {
+			t.Fatal("neighbor disconnected")
+		}
+		b.pc.Close()
+		waitViewers(t, second, 0)
+		eventually(t, "transport sessions to drain", func() bool {
+			e.srv.clients.mu.Lock()
+			defer e.srv.clients.mu.Unlock()
+			return len(e.srv.clients.active) == 0
+		})
+	}
+}

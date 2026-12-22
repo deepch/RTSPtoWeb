@@ -122,11 +122,9 @@ func (s *rtmpSession) read() {
 			s.signal(relay.SignalStop)
 			return
 		}
-		idx := int(pkt.Idx)
-		if idx < 0 || idx >= len(s.remap) || s.remap[idx] < 0 {
+		if !s.mapTrack(&pkt) {
 			continue
 		}
-		pkt.Idx = int8(s.remap[idx])
 		cp := pkt
 		select {
 		case s.packets <- &cp:
@@ -134,6 +132,16 @@ func (s *rtmpSession) read() {
 			return
 		}
 	}
+}
+
+// A packet may arrive without a matching track in the initial metadata.
+func (s *rtmpSession) mapTrack(pkt *av.Packet) bool {
+	idx := int(pkt.Idx)
+	if idx < 0 || idx >= len(s.remap) || s.remap[idx] < 0 {
+		return false
+	}
+	pkt.Idx = int8(s.remap[idx])
+	return true
 }
 
 func (s *rtmpSession) signal(sig int) {
