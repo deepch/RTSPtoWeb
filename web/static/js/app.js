@@ -494,6 +494,20 @@
   function cameraControls(block, saved = {}) {
     const box = block.querySelector('[data-camera]');
     if (!box) return;
+    const source = block.querySelector('[data-source]');
+    const input = block.querySelector('[name=stream-url]');
+    const hint = block.querySelector('.hint');
+    source.add(new Option('ONVIF camera', 'onvif'));
+    source.closest('label').after(box);
+    const updateSource = () => {
+      box.hidden = source.value !== 'onvif';
+      box.querySelector('[data-host]').removeAttribute('aria-invalid');
+      hint.hidden = !box.hidden;
+      input.type = input.value.includes('@') ? 'password' : 'text';
+    };
+    source.onchange = updateSource;
+    if (saved.host) source.value = 'onvif';
+    updateSource();
     const note = box.querySelector('[role=status]');
     const host = box.querySelector('[data-host]');
     const cameras = box.querySelector('[data-cameras]');
@@ -517,7 +531,10 @@
         const { user, password } = credentials(box);
         url.username = user;
         url.password = password;
-        block.querySelector('[name="stream-url"]').value = url.href;
+        input.type = password ? 'password' : 'text';
+        input.value = url.href;
+        input.setAttribute('aria-invalid', 'false');
+        block.querySelector('[data-invalid]').textContent = '';
         note.textContent = 'Source URL updated. Save the stream to apply.';
       } catch {
         note.textContent = 'Invalid RTSP address.';
@@ -530,11 +547,20 @@
       const select = discover ? cameras : profiles;
       select.hidden = true;
       select.replaceChildren(new Option(discover ? 'Choose a camera' : 'Choose a profile', ''));
-      button.disabled = true;
+      const addressError = box.querySelector('[data-address-error]');
+      addressError.textContent = '';
+      host.removeAttribute('aria-invalid');
+      box.querySelectorAll('button').forEach((item) => { item.disabled = true; });
       note.textContent = discover ? 'Searching the local network…' : 'Loading profiles…';
       try {
         const params = credentials(box);
-        if (!discover && !params.host) throw new Error('Enter the device address.');
+        if (!discover && !params.host) {
+          host.setAttribute('aria-invalid', 'true');
+          addressError.textContent = 'Enter the device address.';
+          note.textContent = '';
+          host.focus();
+          return;
+        }
         if (saved.host) {
           params.stream = document.body.dataset.uuid;
           params.channel = block.dataset.channel;
@@ -546,11 +572,14 @@
           if (value) select.add(new Option(item.name || item.token || value, value));
         }
         select.hidden = select.length === 1;
-        note.textContent = select.hidden ? 'No results found.' : '';
+        note.textContent = select.hidden ?
+          (discover ? 'No cameras found. Enter an address or search again.' : 'No playable profiles found.') : '';
+        if (!select.hidden) select.focus();
       } catch (error) {
-        note.textContent = error.message;
+        note.textContent = /credentials|unauthorized|401/i.test(error.message) ?
+          'Camera sign-in failed. Check the username and password and try again.' : error.message;
       } finally {
-        button.disabled = false;
+        box.querySelectorAll('button').forEach((item) => { item.disabled = false; });
       }
     };
   }
@@ -621,6 +650,7 @@
       api('GET', '/stream/' + encodeURIComponent(id) + '/info').then(({ status, payload }) => {
         if (status !== 1) throw new Error(payload);
         form.elements['stream-name'].value = payload.name || '';
+        if (!Object.keys(payload.channels || {}).length) cameraControls(form.querySelector('.channel-form'));
         Object.entries(payload.channels || {}).forEach(([key, channel], i) => {
           const block = i ? addChannel() : form.querySelector('.channel-form');
           used.add(key);
@@ -686,9 +716,15 @@
           debug: block.querySelector('[name="debug"]').checked,
         };
         const box = block.querySelector('[data-camera]');
-        if (box) {
+        if (box && !box.hidden) {
           const camera = credentials(box);
-          channels[block.dataset.channel].onvif = camera.host ? camera : undefined;
+          const host = box.querySelector('[data-host]');
+          host.setAttribute('aria-invalid', String(!camera.host));
+          box.querySelector('[data-address-error]').textContent = camera.host ? '' : 'Enter the device address.';
+          if (!camera.host) missing = true;
+          channels[block.dataset.channel].onvif = camera;
+        } else if (box) {
+          delete channels[block.dataset.channel].onvif;
         }
       });
       if (missing) {
