@@ -50,6 +50,10 @@
   const setState = (stage, state) => {
     if (state === 'connecting' && stage.dataset.state === 'error') state = 'reconnecting';
     stage.dataset.state = state;
+    if (stage.matches('.tile')) {
+      if (state === 'connecting' || state === 'reconnecting') stage.setAttribute('aria-busy','true');
+      else stage.removeAttribute('aria-busy');
+    }
     const text = field(stage, 'badge-text');
     const label = state[0].toUpperCase() + state.slice(1);
     if (text) text.textContent = label;
@@ -116,12 +120,16 @@
       if (frame) video.cancelVideoFrameCallback(frame);
       frame = video.requestVideoFrameCallback(onLive);
     };
+    // Attribute-only autoplay can pause a sibling when a tile expands.
+    const playTile = () => video.play().catch(() => {});
+    if (stage.matches('.tile')) video.addEventListener('loadedmetadata', playTile);
     video.addEventListener('playing', firstFrame);
     video.addEventListener('loadeddata', firstFrame);
     video.addEventListener('resize', onResize);
     video.addEventListener('pause', onPause);
     return () => {
       if (frame) video.cancelVideoFrameCallback(frame);
+      video.removeEventListener('loadedmetadata', playTile);
       video.removeEventListener('playing', firstFrame);
       video.removeEventListener('loadeddata', firstFrame);
       video.removeEventListener('resize', onResize);
@@ -171,10 +179,11 @@
       video.onerror = () => schedule(video.error ? 'Video error ' + video.error.code : 'Video error');
       if (window.Hls && Hls.isSupported()) {
         hls = new Hls({ manifestLoadingTimeOut: 60000, lowLatencyMode: lowLatency });
+        const current = hls;
         hls.loadSource(url);
         hls.attachMedia(video);
         hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (data && data.fatal) schedule(data.details || 'HLS error');
+          if (hls === current && data && data.fatal) schedule(data.details || 'HLS error');
         });
         return;
       }
@@ -196,16 +205,24 @@
     let queue = [];
     let started = false;
     let retry = null;
-    const stop = () => {
-      dead = true;
-      clearTimeout(retry);
+    let blob, events;
+    const disconnect = () => {
+      events?.abort();
       if (ws) {
-        ws.onclose = null;
-        ws.onerror = null;
+        ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
         ws.close();
       }
       ws = null;
-      try { if (mse && mse.readyState === 'open') mse.endOfStream(); } catch { /* already closed */ }
+      if (blob) URL.revokeObjectURL(blob);
+      blob = null;
+      queue = [];
+      sourceBuffer = null;
+      mse = null;
+    };
+    const stop = () => {
+      dead = true;
+      clearTimeout(retry);
+      disconnect();
       video.onerror = null;
       video.removeAttribute('src');
       video.load();
@@ -233,15 +250,13 @@
       if (dead) return;
       clearTimeout(retry);
       setState(stage, 'connecting');
-      queue = [];
+      disconnect();
       started = false;
-      sourceBuffer = null;
-      if (ws) {
-        ws.onclose = null;
-        ws.close();
-      }
       mse = new MediaSource();
-      video.src = URL.createObjectURL(mse);
+      events = new AbortController();
+      const { signal } = events;
+      blob = URL.createObjectURL(mse);
+      video.src = blob;
       mse.addEventListener('sourceopen', () => {
         if (dead) return;
         ws = new WebSocket(url);
@@ -258,7 +273,7 @@
             try {
               sourceBuffer = mse.addSourceBuffer('video/mp4; codecs="' + mime + '"');
               sourceBuffer.mode = 'segments';
-              sourceBuffer.addEventListener('updateend', push);
+              sourceBuffer.addEventListener('updateend', push, { signal });
             } catch (err) {
               schedule(String(err.message || err));
             }
@@ -272,7 +287,7 @@
           queue.push(event.data);
           if (!sourceBuffer.updating) push();
         };
-      }, { once: true });
+      }, { once: true, signal });
     };
     open();
     return stop;
@@ -283,13 +298,22 @@
     let pc = null;
     let retry = null;
     let stats = null;
+    let request;
+    const disconnect = () => {
+      request?.abort();
+      if (pc) {
+        pc.ontrack = pc.oniceconnectionstatechange = null;
+        pc.close();
+      }
+      pc = null;
+      video.srcObject?.getTracks().forEach(track => track.stop());
+      video.srcObject = null;
+    };
     const stop = () => {
       dead = true;
       clearTimeout(retry);
       clearInterval(stats);
-      if (pc) pc.close();
-      pc = null;
-      video.srcObject = null;
+      disconnect();
     };
     const schedule = (why) => {
       if (dead) return;
@@ -303,7 +327,9 @@
       stats = setInterval(async () => {
         if (conn !== pc) return;
         let bytes = 0;
-        (await conn.getStats()).forEach((report) => {
+        const reports = await conn.getStats().catch(() => null);
+        if (!reports || conn !== pc) return;
+        reports.forEach((report) => {
           if (report.type === 'inbound-rtp') bytes += report.bytesReceived || 0;
         });
         const now = performance.now();
@@ -323,7 +349,8 @@
       if (dead) return;
       clearTimeout(retry);
       clearInterval(stats);
-      if (pc) pc.close();
+      disconnect();
+      request = new AbortController();
       setState(stage, 'connecting');
       const conn = new RTCPeerConnection({ iceServers: ICE });
       pc = conn;
@@ -343,17 +370,20 @@
         conn.addTransceiver('video', { direction: 'sendrecv' });
         conn.addTransceiver('audio', { direction: 'sendrecv' });
         await conn.setLocalDescription(await conn.createOffer());
+        if (conn !== pc) return;
         const res = await fetch(url, {
+          signal: request.signal,
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({ data: btoa(conn.localDescription.sdp) }),
         });
         const body = (await res.text()).trim();
+        if (conn !== pc) return;
         if (!res.ok) throw new Error(body || res.statusText);
         await conn.setRemoteDescription({ type: 'answer', sdp: atob(body) });
-        watchStats(conn);
+        if (conn === pc) watchStats(conn);
       } catch (err) {
-        schedule(String(err.message || err).trim());
+        if (conn === pc) schedule(String(err.message || err).trim());
       }
     };
     open();
@@ -375,7 +405,7 @@
   const bindChrome = (stage, restart) => {
     const retry = field(stage, 'retry');
     if (retry) retry.onclick = restart;
-    if (stage.dataset.chrome) return;
+    if (stage.matches('.tile') || stage.dataset.chrome) return;
     stage.dataset.chrome = '1';
     const video = stage.querySelector('video');
     field(stage, 'full')?.addEventListener('click', () => {
@@ -403,8 +433,11 @@
     bindChrome(stage, run);
     run();
     return () => {
-      stopPlayer();
       unwatch();
+      stopPlayer();
+      stage.removeAttribute('aria-busy');
+      const retry = field(stage, 'retry');
+      if (retry) retry.onclick = null;
     };
   };
 
@@ -419,7 +452,10 @@
     const uuid = document.body.dataset.uuid;
     const channel = document.body.dataset.channel;
     document.querySelectorAll('[data-stage]').forEach((stage) => {
-      attachPlayback(stage, uuid, channel, stage.dataset.kind || kindForPage[page] || 'mse');
+      const start = () => attachPlayback(stage, uuid, channel, stage.dataset.kind || kindForPage[page] || 'mse');
+      let stop = start();
+      window.addEventListener('pagehide', () => stop());
+      window.addEventListener('pageshow', event => { if (event.persisted) stop = start(); });
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;

@@ -1,8 +1,20 @@
+<div class="live-tools">
+  <button id="layout-toggle" aria-controls="layout-panel" aria-expanded="false">▦ Layout <span></span> ⌄</button>
+  <button id="edit-toggle" aria-pressed="false">Edit</button>
+  <button id="grid-fullscreen" title="Fullscreen" aria-label="Fullscreen">⛶</button>
+  <button id="more-grid" aria-label="More actions" aria-expanded="false" aria-controls="more-panel">•••</button>
+  <div id="more-panel" hidden>
+    <a href="/ui/stream/list">Manage cameras</a>
+    <a href="/ui/multiview">Multiview</a>
+    <a href="/ui/settings">Server Settings</a>
+  </div>
+</div>
+<div id="layout-panel" hidden>
 <div class="wall-header">
   <h1>Multiview</h1>
   <select id="layouts" aria-label="Saved layouts"><option value="">Saved layouts</option></select>
   <button id="save-layout" class="primary">Save layout</button>
-  {{ if eq .page "multiview" }}<a href="/ui/multiview/full?controls">Open wall</a>{{ else }}<a href="/ui/multiview">Close</a>{{ end }}
+  {{ if ne .page "fullscreenmulti" }}<a href="/ui/multiview/full?controls">Open wall</a>{{ else }}<a href="/ui/multiview">Close</a>{{ end }}
 </div>
 <div class="wall-bar">
   <div id="presets" role="group" aria-label="Layouts">
@@ -27,8 +39,9 @@
     <option value="mse">MSE</option><option value="hls">HLS</option>
     <option value="hlsll">LL-HLS</option><option value="webrtc">WebRTC</option>
   </select></label>
-  <button id="grid-fullscreen" title="Fullscreen" aria-label="Fullscreen">⛶</button>
 </div>
+</div>
+{{ if not .streams }}<a class="primary" href="/ui/stream/add">Add camera</a>{{ end }}
 <div id="wall-message" role="status"></div>
 <div class="wall">
   <div id="grid" class="grid" {{ if eq .page "fullscreenmulti" }}data-fill="1"{{ end }}></div>
@@ -69,15 +82,29 @@
       <button value="apply" class="primary">Apply</button>
     </form>
   </dialog>
+  <dialog id="actions" aria-labelledby="actions-title">
+    <h2 id="actions-title">Tile actions</h2>
+    <button data-enlarge>Expand</button>
+    <button data-screen>Fullscreen</button>
+    <button data-settings>Tile settings</button>
+    <button data-undo>Restore previous stream</button>
+    <a data-player-link>Open player</a>
+    <a data-edit-link>Edit camera</a>
+    <button data-remove>Clear tile</button>
+    <button data-dismiss>Close</button>
+  </dialog>
   <template id="tile-template">
     <div class="tile" data-player="none">
-      <video autoplay muted playsinline></video>
+      <div class="feed"><video autoplay muted playsinline></video></div>
       <button data-add>＋ Camera</button>
       <div class="cell-tools">
-        <span data-info></span>
+        <button data-replace title="Replace camera"></button>
+        <select data-channel-select aria-label="Channel"></select>
+        <select data-protocol aria-label="Protocol"></select>
+        <span data-badge-text role="status"></span>
         <button data-retry>Retry</button>
-        <button data-replace title="Replace camera" aria-label="Replace camera">↻</button>
-        <button data-remove title="Clear camera" aria-label="Clear camera">×</button>
+        <button data-expand-tile aria-label="Expand" title="Expand">⤢</button>
+        <button data-actions aria-label="Tile actions">•••</button>
       </div>
       <button data-move aria-label="Move or edit tile" title="Drag to move or click to edit">⠿</button>
       <button data-resize aria-label="Resize tile" title="Drag to resize or click to edit">◢</button>

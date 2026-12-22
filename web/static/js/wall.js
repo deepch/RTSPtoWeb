@@ -36,7 +36,8 @@ function initWall(attachPlayback) {
   const seeded = preset?.querySelectorAll('[data-index]');
   const override = preset?.dataset.queryGrid || Number(preset?.dataset.grid);
   const key = preset ? 'multiviewGrid' : 'multiviewPageGrid';
-  const draft = demo ? 'cameraDemoLayout:' + demo : 'cameraWallLayout';
+  const home = document.body.dataset.page === 'index';
+  const draft = demo ? 'cameraDemoLayout:' + demo : home ? 'homeLayout' : 'cameraWallLayout';
   const sizes = {
     stack: [1, 4],
     1: [1, 1],
@@ -52,7 +53,10 @@ function initWall(attachPlayback) {
   };
   const validSize = (n) => Number.isInteger(n) && n > 0 && n <= 7;
   const validScale = (value) => ['contain', 'cover', 'fill'].includes(value);
-  const plain = (at) => ({ at, w: 1, h: 1, fit: '', camera: null });
+  let sequence = 0;
+  const newID = () => Date.now().toString(36) + '-' + ++sequence;
+  const same = (a, b) => a?.uuid === b?.uuid && a?.channel === b?.channel && a?.playerType === b?.playerType;
+  const plain = (at) => ({ tileId: newID(), at, w: 1, h: 1, fit: '', camera: null });
   const rect = ({ at, w, h }) => ({ at, w, h });
   const nodes = new Map();
   let tiles = [],
@@ -64,7 +68,8 @@ function initWall(attachPlayback) {
 
   const source = (item) => {
     if (!item || !catalog.get(item.uuid)?.channels.includes(String(item.channel))) return null;
-    const playerType = [...mode.options].some((o) => o.value === item.playerType) ? item.playerType : 'mse';
+    const type = item.playerType || item.type;
+    const playerType = [...mode.options].some((o) => o.value === type) ? type : 'mse';
     return { uuid: item.uuid, channel: String(item.channel), playerType };
   };
   const position = (at) => 'Row ' + (Math.floor(at / cols) + 1) + ', column ' + ((at % cols) + 1);
@@ -123,7 +128,7 @@ function initWall(attachPlayback) {
   function saveDraft() {
     if (override || seeded?.length) return;
     write(draft, snapshot());
-    if (demo) return;
+    if (demo || home) return;
     if (kind !== 'custom' && kind !== 'focus') localStorage.setItem(key, kind);
     const legacy = {};
     for (const t of tiles) if (t.camera) legacy[t.at] = t.camera;
@@ -138,10 +143,12 @@ function initWall(attachPlayback) {
   }
 
   function render(persist = true) {
+    byID('layout-toggle').querySelector('span').textContent = cols + ' × ' + rows;
+    grid.classList.toggle('single', cols === 1 && rows === 1);
     for (const t of nodes.keys()) if (!tiles.includes(t)) release(t);
     grid.style.setProperty('--cols', cols);
     grid.style.setProperty('--rows', rows);
-    grid.classList.toggle('stack', cols === 1 && rows > 1);
+
     size.value = kind;
     for (const button of byID('presets').children) {
       button.setAttribute('aria-pressed', String(button.dataset.layout === kind));
@@ -150,36 +157,62 @@ function initWall(attachPlayback) {
       if (!nodes.has(t)) {
         const cell = byID('tile-template').content.firstElementChild.cloneNode(true);
         nodes.set(t, { cell, camera: null });
+        for (const option of mode.options) cell.querySelector('[data-protocol]').add(option.cloneNode(true));
         grid.append(cell);
       }
       const entry = nodes.get(t);
       const { cell } = entry;
       cell.dataset.index = t.at;
+      cell.dataset.tileId = t.tileId;
+      cell.style.order = t.at;
+      cell.tabIndex = t.camera ? 0 : -1;
+      cell.setAttribute('aria-label', 'Tile ' + (t.at + 1));
       cell.style.gridColumn = (t.at % cols) + 1 + ' / span ' + t.w;
       cell.style.gridRow = Math.floor(t.at / cols) + 1 + ' / span ' + t.h;
       cell.querySelector('video').style.objectFit = t.fit || scale.value;
       cell.querySelector('[data-move]').setAttribute('aria-label', 'Edit tile. ' + position(t.at));
       cell.querySelector('[data-add]').hidden = !!t.camera;
-      if (entry.camera === t.camera) continue;
-      entry.stop?.();
+      // Geometry and history changes keep the media session when the source key matches.
+      if (same(entry.camera, t.camera)) continue;
+      if (entry.camera && t.camera && cell.dataset.state === 'live') entry.previous = entry.camera;
+      if (!t.camera) entry.previous = null;
+      if (entry.stop) {
+        entry.stop();
+        // Keep queued media events from reaching the next source.
+        const video = cell.querySelector('video');
+        const next = video.cloneNode(false);
+        next.muted = true;
+        video.replaceWith(next);
+      }
       entry.stop = null;
       entry.camera = t.camera;
       cell.dataset.state = '';
       cell.dataset.player = t.camera?.playerType || 'none';
       if (t.camera) {
         const { uuid, channel, playerType } = t.camera;
-        cell.querySelector('[data-info]').textContent =
-          catalog.get(uuid).name + ' · ' + channel + ' · ' + playerType.toUpperCase();
+        const info = catalog.get(uuid);
+        const camera = cell.querySelector('[data-replace]');
+        camera.textContent = info.name;
+        camera.title = 'Replace ' + info.name + ' · ' + uuid;
+        const channels = cell.querySelector('[data-channel-select]');
+        channels.replaceChildren(...info.channels.map((ch) => new Option('Ch ' + ch, ch)));
+        channels.value = channel;
+        channels.hidden = info.channels.length < 2;
+        cell.querySelector('[data-protocol]').value = playerType;
         entry.stop = attachPlayback(cell, uuid, channel, playerType);
       }
     }
     note.textContent = extra.length
       ? extra.length + ' more cameras retained. Choose a larger grid to show them.'
       : '';
-    if (persist) saveDraft();
+    if (persist) {
+      saveDraft();
+      history.pushState({ wall: snapshot() }, '');
+    }
   }
 
   function reshape(next, dimensions = sizes[next], persist = true) {
+    if (grid.querySelector('.large')) expand(null);
     const assigned = [...tiles, ...extra].filter((t) => t.camera);
     [cols, rows] = dimensions;
     kind = next;
@@ -203,7 +236,18 @@ function initWall(attachPlayback) {
     cols = data.cols;
     rows = data.rows;
     const used = new Set();
-    const clean = (t) => ({ ...rect(t), fit: validScale(t.fit) ? t.fit : '', camera: source(t.camera) });
+    const existing = new Map([...tiles, ...extra].map((t) => [t.tileId, t]));
+    const seen = new Set();
+    function clean(t) {
+      const id = typeof t.tileId === 'string' && !seen.has(t.tileId) ? t.tileId : newID();
+      seen.add(id);
+      return Object.assign(existing.get(id) || {}, {
+        tileId: id,
+        ...rect(t),
+        fit: validScale(t.fit) ? t.fit : '',
+        camera: source(t.camera),
+      });
+    }
     for (const t of data.tiles) {
       const covered = t && indices(t);
       if (!covered || covered.some((i) => used.has(i))) {
@@ -226,7 +270,20 @@ function initWall(attachPlayback) {
   function start() {
     const player = localStorage.getItem('defaultPlayer');
     if ([...mode.options].some((o) => o.value === player)) mode.value = player;
+    if (load(history.state?.wall)) return render(false);
     if (!override && !seeded?.length && load(read(draft, null))) return render(false);
+    if (home && !demo) {
+      for (const [uuid, c] of catalog) {
+        if (!c.channels.length) continue;
+        tiles.push({
+          ...plain(tiles.length),
+          camera: { uuid, channel: c.channels[0], playerType: mode.value },
+        });
+        if (tiles.length === 6) break;
+      }
+      const initial = tiles.length <= 1 ? '1' : tiles.length <= 4 ? '4' : '6';
+      return reshape(initial, sizes[initial], false);
+    }
     const portrait = matchMedia('(orientation: portrait)').matches;
     const legacy = localStorage.getItem(key);
     const fallback = portrait ? 'stack' : preset ? '25' : '4';
@@ -351,10 +408,11 @@ function initWall(attachPlayback) {
   }
   dialog.querySelector('[data-picker-action]').onclick = () => {
     dialog.close();
-    nodes.get(selected).cell.querySelector('[data-replace]').click();
+    choose(selected);
   };
   dialog.querySelector('[data-clear-action]').onclick = () => {
     dialog.close();
+    collapse();
     selected.camera = null;
     render();
   };
@@ -374,38 +432,174 @@ function initWall(attachPlayback) {
     const cell = event.target.closest('.tile');
     return cell && tiles.find((t) => t.at === Number(cell.dataset.index));
   }
-  grid.onclick = (event) => {
-    const t = target(event);
-    if (!t) return;
-    if (event.target.closest('[data-move],[data-resize]')) {
-      if (!event.detail || !dragged) edit(t);
-    } else if (event.target.closest('[data-add],[data-replace]')) {
-      selected = t;
-      picker.classList.remove('hidden');
-      picker.querySelector('button').focus();
-    } else if (event.target.closest('[data-remove]')) {
-      t.camera = null;
-      render();
+  const actions = byID('actions');
+  const search = byID('camera-search');
+  const choices = [...picker.querySelectorAll('[data-pick]')];
+  let trigger;
+  function change(t, next) {
+    if (same(t.camera, next)) return;
+    t.camera = next;
+    render();
+  }
+  function filter() {
+    const terms = search.value.toLowerCase().trim().split(/\s+/);
+    let count = 0;
+    for (const choice of choices) {
+      const { name, uuid, channel } = choice.dataset;
+      const text = [name, uuid, 'ch ' + channel, 'channel ' + channel].join(' ').toLowerCase();
+      choice.hidden = !terms.every((word) => text.includes(word));
+      if (!choice.hidden) count++;
+    }
+    byID('matches').textContent = count ? count + ' available' : 'No matching cameras';
+  }
+  search.oninput = filter;
+  search.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      choices.find((c) => !c.hidden)?.click();
     }
   };
-  picker.onclick = (event) => {
-    const choice = event.target.closest('[data-pick]');
+  picker.onkeydown = (e) => {
+    if (e.key !== 'Tab') return;
+    const items = [...picker.querySelectorAll('button:not([hidden]),input,a')];
+    if (e.shiftKey && document.activeElement === items[0]) {
+      e.preventDefault();
+      items.at(-1).focus();
+    } else if (!e.shiftKey && document.activeElement === items.at(-1)) {
+      e.preventDefault();
+      items[0].focus();
+    }
+  };
+  function choose(t) {
+    selected = t;
+    trigger = nodes.get(t).cell.querySelector(t.camera ? '[data-replace]' : '[data-add]');
+    byID('picker-title').textContent = 'Camera for tile ' + (t.at + 1);
+    byID('current-camera').textContent = t.camera
+      ? 'Current · ' + catalog.get(t.camera.uuid).name + ' · ' + t.camera.uuid + ' · Ch ' + t.camera.channel
+      : 'Empty tile';
+    for (const choice of choices)
+      choice.setAttribute(
+        'aria-pressed',
+        String(choice.dataset.uuid === t.camera?.uuid && choice.dataset.channel === t.camera?.channel),
+      );
+    search.value = '';
+    filter();
+    picker.showModal();
+    search.focus();
+    picker.querySelector('.results').scrollTop = 0;
+  }
+  picker.onclose = () => trigger?.focus();
+  picker.onclick = (e) => {
+    const choice = e.target.closest('[data-pick]');
     if (choice) {
-      selected.camera = source({ ...choice.dataset, playerType: mode.value });
-      render();
+      change(selected, source({ ...choice.dataset, playerType: selected.camera?.playerType || mode.value }));
+      trigger = nodes.get(selected).cell.querySelector('[data-replace]');
     }
-    if (choice || event.target === picker || event.target.closest('[data-picker-close]')) {
-      picker.classList.add('hidden');
-      nodes.get(selected)?.cell.querySelector('[data-move]').focus();
+    if (choice || e.target === picker || e.target.closest('[data-picker-close]')) picker.close();
+  };
+  function expand(t) {
+    const cell = nodes.get(t)?.cell;
+    const on = cell && !cell.classList.contains('large');
+    if (on && grid.classList.contains('editing')) byID('edit-toggle').click();
+    for (const { cell: item } of nodes.values()) {
+      const large = on && item === cell;
+      item.classList.toggle('large', !!large);
+      const button = item.querySelector('[data-expand-tile]');
+      button.textContent = large ? '← Back to grid' : '⤢';
+      button.setAttribute('aria-label', large ? 'Back to grid' : 'Expand');
+    }
+    cell?.focus();
+  }
+  const collapse = () => {
+    if (grid.querySelector('.large')) expand(null);
+  };
+  document.addEventListener('keydown', (e) => {
+    if (document.querySelector('dialog[open]')) return;
+    if (e.key === 'Escape') {
+      const large = grid.querySelector('.large');
+      collapse();
+      large?.focus();
+      byID('more-panel').hidden = true;
+      byID('more-grid').setAttribute('aria-expanded', 'false');
+    }
+    if (e.key === 'Enter' && e.target.matches('.tile')) expand(target(e));
+  });
+  grid.onchange = (e) => {
+    const t = target(e);
+    if (!t?.camera) return;
+    const key = e.target.matches('[data-protocol]') ? 'playerType' : 'channel';
+    change(t, { ...t.camera, [key]: e.target.value });
+  };
+  grid.onclick = (e) => {
+    const t = target(e);
+    if (!t) return;
+    const { cell, previous } = nodes.get(t);
+    if (e.target.closest('[data-move],[data-resize]')) {
+      if (!e.detail || !dragged) edit(t);
+    } else if (e.target.closest('[data-add],[data-replace]')) choose(t);
+    else if (e.target.closest('[data-expand-tile]')) expand(t);
+    else if (e.target.closest('[data-actions]')) {
+      selected = t;
+      const { uuid, channel, playerType } = t.camera;
+      actions.querySelector('[data-edit-link]').href = '/ui/stream/edit/' + encodeURIComponent(uuid);
+      actions.querySelector('[data-player-link]').href =
+        '/ui/player/' + playerType + '/' + encodeURIComponent(uuid) + '/' + encodeURIComponent(channel);
+      actions.querySelector('[data-undo]').hidden = !previous;
+      actions.querySelector('[data-enlarge]').textContent = cell.classList.contains('large')
+        ? 'Back to grid'
+        : 'Expand';
+      actions.showModal();
     }
   };
-
+  actions.onclick = (e) => {
+    if (!e.target.matches('button')) return;
+    const { cell, previous } = nodes.get(selected);
+    actions.close();
+    if (e.target.matches('[data-enlarge]')) expand(selected);
+    if (e.target.matches('[data-screen]')) cell.requestFullscreen?.();
+    if (e.target.matches('[data-undo]')) change(selected, previous);
+    if (e.target.matches('[data-settings]')) edit(selected);
+    if (e.target.matches('[data-remove]')) {
+      collapse();
+      change(selected, null);
+      cell.querySelector('[data-add]').focus();
+    }
+  };
+  function toggle(button, panel) {
+    byID(button).onclick = () => {
+      byID(panel).hidden = !byID(panel).hidden;
+      byID(button).setAttribute('aria-expanded', String(!byID(panel).hidden));
+    };
+  }
+  toggle('layout-toggle', 'layout-panel');
+  toggle('more-grid', 'more-panel');
+  document.addEventListener('click', (e) => {
+    if (!byID('more-panel').hidden && !e.target.closest('#more-panel,#more-grid')) byID('more-grid').click();
+  });
+  byID('edit-toggle').onclick = (e) => {
+    collapse();
+    const editing = grid.classList.toggle('editing');
+    e.currentTarget.setAttribute('aria-pressed', String(editing));
+    e.currentTarget.textContent = editing ? 'Done' : 'Edit';
+  };
+  window.addEventListener('popstate', (e) => {
+    if (!load(e.state?.wall)) return;
+    collapse();
+    render(false);
+    saveDraft();
+  });
+  window.addEventListener('pagehide', () => {
+    for (const t of nodes.keys()) release(t);
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) render(false);
+  });
   let dragged = false;
   const marker = document.createElement('span');
   marker.className = 'drop-marker';
   grid.onpointerdown = (event) => {
     const handle = event.target.closest('[data-move],[data-resize]');
-    if (!handle || !event.isPrimary || event.button !== 0) return;
+    if (!grid.classList.contains('editing') || !handle || !event.isPrimary || event.button !== 0) return;
     dragged = false;
     drag = {
       t: target(event),
@@ -457,10 +651,11 @@ function initWall(attachPlayback) {
   };
   grid.ondblclick = (event) => {
     const t = target(event);
-    if (!t?.camera || event.target.closest('button')) return;
+    if (!t?.camera || !event.target.closest('video')) return;
     const cell = nodes.get(t).cell;
     if (document.fullscreenElement === cell) document.exitFullscreen();
     else cell.requestFullscreen?.();
   };
   start();
+  history.replaceState({ wall: snapshot() }, '');
 }

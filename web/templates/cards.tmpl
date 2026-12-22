@@ -10,6 +10,8 @@
         <span>Play live</span>
         <img data-poster loading="lazy" alt="Play live" class="absolute inset-0 size-full object-contain bg-slate-950" src="/stream/{{ $key }}/channel/{{ $preview }}/poster.jpg">
       </a>
+      {{ else if and $preview (gt (len $.streams) 6) }}
+      <a class="absolute inset-0 grid place-items-center text-white" href="/ui/player/mse/{{ $key }}/{{ $preview }}">▶ Play live</a>
       {{ else if $preview }}
       <iframe src="/ui/player/mse/{{ $key }}/{{ $preview }}?embed=1" title="{{ if $value.Name }}{{ $value.Name }}{{ else }}{{ $key }}{{ end }}" loading="lazy"
               allow="autoplay; fullscreen; picture-in-picture" allowfullscreen
