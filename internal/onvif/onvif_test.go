@@ -179,3 +179,22 @@ func TestPosterTimeout(t *testing.T) {
 		t.Fatalf("Describe = %q (err %v)", Describe(err), err)
 	}
 }
+
+func TestProfilesMediaOnOtherHost(t *testing.T) {
+	cam := onviftest.New(t)
+	other := onviftest.NewOther(t)
+	cam.MediaBase = strings.TrimSuffix(other.URL(""), "/")
+	_, err := Profiles(context.Background(), Credentials{Host: cam.Host(), User: "admin", Password: testPassword}, Options{})
+	if !errors.Is(err, ErrOffHost) || other.Count() != 0 {
+		t.Fatalf("expected refusal before media request, got %v and %d requests", err, other.Count())
+	}
+}
+
+func TestProfilesOmitForeignStreamURI(t *testing.T) {
+	cam := onviftest.New(t)
+	cam.StreamHost = "other.invalid"
+	list, err := Profiles(context.Background(), Credentials{Host: cam.Host()}, Options{})
+	if err != nil || len(list) != 2 || list[0].URI != "" || list[1].URI != "" {
+		t.Fatalf("unexpected profiles: %+v, %v", list, err)
+	}
+}

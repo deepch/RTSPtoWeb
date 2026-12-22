@@ -23,7 +23,8 @@ type Cam struct {
 
 	mu sync.Mutex
 	// MediaBase is the base URL of the Media2 XAddr; empty is srv.URL.
-	MediaBase string
+	MediaBase  string
+	StreamHost string
 	// SnapshotURI is the GetSnapshotUri answer; empty is
 	// srv.URL/snapshot.jpg.
 	SnapshotURI string
@@ -155,6 +156,9 @@ func (c *Cam) answer(op string) (string, bool) {
 			`<tr2:Profiles token="sub" fixed="true"><tr2:Name>Sub</tr2:Name></tr2:Profiles>` +
 			`</tr2:GetProfilesResponse>`, true
 	case "GetStreamUri":
+		if c.StreamHost != "" {
+			base = "http://" + c.StreamHost
+		}
 		return `<tr2:GetStreamUriResponse><tr2:Uri>rtsp://` + strings.TrimPrefix(base, "http://") + `/Streaming/Channels/101?a=1&amp;b=2</tr2:Uri></tr2:GetStreamUriResponse>`, true
 	case "GetSnapshotUri":
 		uri := c.SnapshotURI

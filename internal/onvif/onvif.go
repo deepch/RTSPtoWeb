@@ -154,19 +154,15 @@ func SameHost(a, b string) bool {
 func Profiles(ctx context.Context, c Credentials, o Options) ([]Profile, error) {
 	ctx, cancel := context.WithTimeout(ctx, o.timeout())
 	defer cancel()
-	s, _, err := connect(ctx, c, o)
+	s, base, err := connect(ctx, c, o)
 	if err != nil {
 		return nil, err
 	}
 	defer s.Close()
-	list, err := s.Profiles(ctx)
+	profiles, err := mediaProfiles(ctx, s, base)
 	if err != nil {
 		return nil, err
 	}
-	if len(list.Profiles) == 0 {
-		return nil, ErrNoProfiles
-	}
-	profiles := list.Profiles
 	if len(profiles) > maxProfiles {
 		profiles = profiles[:maxProfiles]
 	}
@@ -174,7 +170,11 @@ func Profiles(ctx context.Context, c Credentials, o Options) ([]Profile, error) 
 	for _, p := range profiles {
 		item := Profile{Token: p.Token, Name: p.Name}
 		if st, err := s.Stream(ctx, p); err == nil {
-			item.URI = st.Uri
+			// The editor adds camera credentials to this URI.
+			u, parseErr := url.Parse(st.Uri)
+			if parseErr == nil && (u.Scheme == "rtsp" || u.Scheme == "rtsps") && strings.EqualFold(u.Hostname(), base.Hostname()) {
+				item.URI = st.Uri
+			}
 		} else if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -195,19 +195,11 @@ func Poster(ctx context.Context, c Credentials, o Options) ([]byte, error) {
 		return nil, err
 	}
 	defer s.Close()
-	for _, ns := range []string{onvif.NamespaceMedia2, onvif.NamespaceMedia} {
-		if xaddr, ok := s.XAddr(ns); ok && !onHost(xaddr, base) {
-			return nil, ErrOffHost
-		}
-	}
-	list, err := s.Profiles(ctx)
+	profiles, err := mediaProfiles(ctx, s, base)
 	if err != nil {
 		return nil, err
 	}
-	if len(list.Profiles) == 0 {
-		return nil, ErrNoProfiles
-	}
-	uri, err := snapshotURI(ctx, s, list.Profiles[0])
+	uri, err := snapshotURI(ctx, s, profiles[0])
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +217,24 @@ func Poster(ctx context.Context, c Credentials, o Options) ([]byte, error) {
 		return nil, ErrNotJPEG
 	}
 	return image, nil
+}
+
+// mediaProfiles checks the service addresses before the library sends
+// authenticated requests to either Media2 or its Media1 fallback.
+func mediaProfiles(ctx context.Context, s *onvif.Session, base *url.URL) ([]onvif.Profile, error) {
+	for _, ns := range []string{onvif.NamespaceMedia2, onvif.NamespaceMedia} {
+		if xaddr, ok := s.XAddr(ns); ok && !onHost(xaddr, base) {
+			return nil, ErrOffHost
+		}
+	}
+	list, err := s.Profiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(list.Profiles) == 0 {
+		return nil, ErrNoProfiles
+	}
+	return list.Profiles, nil
 }
 
 // connect opens and connects a session to the device endpoint of c.Host.
