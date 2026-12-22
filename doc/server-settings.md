@@ -38,3 +38,9 @@ INITIAL="$(cat config.json)" ./rtsptoweb --config site.enc --init-config-env INI
 ```
 
 After startup, verify the streams, restart with the same key and `--config site.enc` alone, and secure or remove plaintext copies under your retention policy. Bootstrap uses an environment variable subject to OS size limits. Use a directory mount for atomic edits. With the key set, existing plaintext files are rejected. With it unset, existing JSON deployments work as before and encrypted files are rejected.
+
+## DVR query compatibility
+
+If DESCRIBE carries a channel query but the recorder advertises a query-free Content-Base and session-level `a=control:*`, try **Keep DVR channel parameters on PLAY** in Advanced or set `rtsp_describe_wildcard` to true for that channel. This keeps the final DESCRIBE target for wildcard aggregate commands. Track SETUP and explicit aggregate URLs still follow the recorder. Leave the option off for standards-compliant devices. Like other boolean channel options, a true channel default applies to all channels.
+
+Use a literal `&` in JSON URLs. The JSON escape `\u0026` decodes to the same character. HTML entities and double escaping change the URL. Editing an archive interval requires updating the channel URL.

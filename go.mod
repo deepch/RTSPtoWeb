@@ -7,7 +7,7 @@ toolchain go1.27.5
 require (
 	github.com/coder/websocket v1.8.17
 	github.com/deepch/onvif v0.3.1-0.20261209003057-f3212ff12130
-	github.com/deepch/vdk v0.0.36-0.20261218040832-95c3d222a216
+	github.com/deepch/vdk v0.0.36-0.20261222140111-a46f19de66ab
 	github.com/pion/ice/v4 v4.4.10
 	github.com/pion/stun/v4 v4.0.1
 	github.com/pion/webrtc/v4 v4.2.30

@@ -3,6 +3,8 @@
   <p class="hint">RTSP options apply on save. Checked, locked options come from channel defaults. Leave numbers blank to inherit.</p>
   <label><input name="udp" type="checkbox" {{ if .defaults.UDP }}disabled{{ end }}> Use UDP instead of TCP</label>
   <label><input name="audio" type="checkbox" {{ if not .defaults.DisableAudio }}disabled{{ end }}> Request camera audio</label>
+  <label><input name="rtsp_describe_wildcard" type="checkbox" {{ if .defaults.RTSPDescribeWildcard }}disabled{{ end }}> Keep DVR channel parameters on PLAY</label>
+  <p class="hint">Use only if the recorder drops the channel query from its base URL and advertises wildcard control.</p>
   <label data-tls hidden><input name="insecure_skip_verify" type="checkbox" {{ if .defaults.InsecureTLS }}disabled{{ end }}> Skip TLS certificate verification (unsafe)</label>
   <div class="setting-fields">
     <label>Retry delay (s)<input name="retry_seconds" type="number" min="0" max="3600" placeholder="{{ or .defaults.RetrySeconds 1 }}"></label>

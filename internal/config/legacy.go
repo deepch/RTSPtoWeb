@@ -38,11 +38,12 @@ func legacyWarnings(data []byte) []string {
 // fileChannel is a channel as config.json stores it, with the keys of
 // master: "audio" turns audio on, "insecure_skip_verify" is InsecureTLS.
 type fileChannel struct {
-	RetrySeconds          int `json:"retry_seconds,omitempty"`
-	PacketTimeoutSeconds  int `json:"packet_timeout_seconds,omitempty"`
-	RTSPKeepAliveSeconds  int `json:"rtsp_keep_alive_seconds,omitempty"`
-	WebRTCKeyframeSeconds int `json:"webrtc_keyframe_seconds,omitempty"`
-	RTSPSetupSeconds      int `json:"rtsp_setup_seconds,omitempty"`
+	RetrySeconds          int  `json:"retry_seconds,omitempty"`
+	PacketTimeoutSeconds  int  `json:"packet_timeout_seconds,omitempty"`
+	RTSPKeepAliveSeconds  int  `json:"rtsp_keep_alive_seconds,omitempty"`
+	WebRTCKeyframeSeconds int  `json:"webrtc_keyframe_seconds,omitempty"`
+	RTSPDescribeWildcard  bool `json:"rtsp_describe_wildcard,omitempty"`
+	RTSPSetupSeconds      int  `json:"rtsp_setup_seconds,omitempty"`
 
 	Name               string `json:"name,omitempty"`
 	URL                string `json:"url,omitempty"`
@@ -67,6 +68,7 @@ func (c Channel) MarshalJSON() ([]byte, error) {
 		PacketTimeoutSeconds:  c.PacketTimeoutSeconds,
 		RTSPKeepAliveSeconds:  c.RTSPKeepAliveSeconds,
 		WebRTCKeyframeSeconds: c.WebRTCKeyframeSeconds,
+		RTSPDescribeWildcard:  c.RTSPDescribeWildcard,
 		RTSPSetupSeconds:      c.RTSPSetupSeconds,
 
 		Name:               c.Name,
@@ -95,6 +97,7 @@ func (c *Channel) UnmarshalJSON(data []byte) error {
 		PacketTimeoutSeconds:  f.PacketTimeoutSeconds,
 		RTSPKeepAliveSeconds:  f.RTSPKeepAliveSeconds,
 		WebRTCKeyframeSeconds: f.WebRTCKeyframeSeconds,
+		RTSPDescribeWildcard:  f.RTSPDescribeWildcard,
 		RTSPSetupSeconds:      f.RTSPSetupSeconds,
 
 		Name:         f.Name,

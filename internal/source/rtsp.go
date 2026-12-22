@@ -13,8 +13,8 @@ import (
 
 // RTSPDialer keeps the stock relay for unmodified channels. An override
 // applies only to this channel and its reconnects, never to other cameras.
-func RTSPDialer(setup, keepAlive time.Duration) relay.Dialer {
-	if setup == 0 && keepAlive == 0 {
+func RTSPDialer(setup, keepAlive time.Duration, describeWildcard bool) relay.Dialer {
+	if setup == 0 && keepAlive == 0 && !describeWildcard {
 		return Dial
 	}
 	if setup == 0 {
@@ -36,6 +36,7 @@ func RTSPDialer(setup, keepAlive time.Duration) relay.Dialer {
 			}
 			return nil, fmt.Errorf("RTSP dial: %w", err)
 		}
+		c.UseDescribeForWildcard = describeWildcard
 		c.RtspTimeout = setup
 		c.RtpKeepAliveTimeout = keepAlive
 		c.DisableAudio = cfg.DisableAudio

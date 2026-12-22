@@ -203,6 +203,7 @@ type Channel struct {
 	PacketTimeoutSeconds  int
 	RTSPKeepAliveSeconds  int
 	WebRTCKeyframeSeconds int
+	RTSPDescribeWildcard  bool
 	RTSPSetupSeconds      int
 
 	Name     string
@@ -363,6 +364,7 @@ func (c *Config) Effective(ch Channel) Channel {
 	if ch.RetrySeconds == 0 {
 		ch.RetrySeconds = d.RetrySeconds
 	}
+	ch.RTSPDescribeWildcard = ch.RTSPDescribeWildcard || d.RTSPDescribeWildcard
 	if ch.RTSPSetupSeconds == 0 {
 		ch.RTSPSetupSeconds = d.RTSPSetupSeconds
 	}

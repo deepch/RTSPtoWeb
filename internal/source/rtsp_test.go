@@ -31,7 +31,7 @@ func TestRTSPSetupDeadline(t *testing.T) {
 		done <- err
 	}()
 	start := time.Now()
-	_, err = RTSPDialer(150*time.Millisecond, 0)(relay.Config{URL: "rtsp://" + ln.Addr().String() + "/slow"})
+	_, err = RTSPDialer(150*time.Millisecond, 0, false)(relay.Config{URL: "rtsp://" + ln.Addr().String() + "/slow"})
 	if err == nil || time.Since(start) < 140*time.Millisecond || time.Since(start) > 2*time.Second {
 		t.Fatalf("expected bounded setup failure, got %v after %v", err, time.Since(start))
 	}
