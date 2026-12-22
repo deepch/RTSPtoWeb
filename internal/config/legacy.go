@@ -40,6 +40,8 @@ func legacyWarnings(data []byte) []string {
 type fileChannel struct {
 	RetrySeconds         int `json:"retry_seconds,omitempty"`
 	PacketTimeoutSeconds int `json:"packet_timeout_seconds,omitempty"`
+	RTSPKeepAliveSeconds int `json:"rtsp_keep_alive_seconds,omitempty"`
+	RTSPSetupSeconds     int `json:"rtsp_setup_seconds,omitempty"`
 
 	Name               string `json:"name,omitempty"`
 	URL                string `json:"url,omitempty"`
@@ -62,6 +64,8 @@ func (c Channel) MarshalJSON() ([]byte, error) {
 	err := enc.Encode(fileChannel{
 		RetrySeconds:         c.RetrySeconds,
 		PacketTimeoutSeconds: c.PacketTimeoutSeconds,
+		RTSPKeepAliveSeconds: c.RTSPKeepAliveSeconds,
+		RTSPSetupSeconds:     c.RTSPSetupSeconds,
 
 		Name:               c.Name,
 		URL:                c.URL,
@@ -87,6 +91,8 @@ func (c *Channel) UnmarshalJSON(data []byte) error {
 	*c = Channel{
 		RetrySeconds:         f.RetrySeconds,
 		PacketTimeoutSeconds: f.PacketTimeoutSeconds,
+		RTSPKeepAliveSeconds: f.RTSPKeepAliveSeconds,
+		RTSPSetupSeconds:     f.RTSPSetupSeconds,
 
 		Name:         f.Name,
 		URL:          f.URL,

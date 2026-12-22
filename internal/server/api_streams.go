@@ -22,6 +22,8 @@ type streamJSON struct {
 type channelJSON struct {
 	RetrySeconds         int `json:"retry_seconds,omitempty"`
 	PacketTimeoutSeconds int `json:"packet_timeout_seconds,omitempty"`
+	RTSPKeepAliveSeconds int `json:"rtsp_keep_alive_seconds,omitempty"`
+	RTSPSetupSeconds     int `json:"rtsp_setup_seconds,omitempty"`
 
 	Name               string `json:"name,omitempty"`
 	URL                string `json:"url,omitempty"`
@@ -54,6 +56,8 @@ func (s *Server) channelOut(streamID, id string, cfg config.Channel, info bool) 
 	out := channelJSON{
 		RetrySeconds:         cfg.RetrySeconds,
 		PacketTimeoutSeconds: cfg.PacketTimeoutSeconds,
+		RTSPKeepAliveSeconds: cfg.RTSPKeepAliveSeconds,
+		RTSPSetupSeconds:     cfg.RTSPSetupSeconds,
 
 		Name:               cfg.Name,
 		URL:                maskURL(cfg.URL),

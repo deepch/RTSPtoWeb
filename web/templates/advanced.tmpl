@@ -7,8 +7,11 @@
   <div class="setting-fields">
     <label>Retry delay (s)<input name="retry_seconds" type="number" min="0" max="3600" placeholder="{{ or .defaults.RetrySeconds 1 }}"></label>
     <label>Packet timeout (s)<input name="packet_timeout_seconds" type="number" min="0" max="3600" placeholder="{{ or .defaults.PacketTimeoutSeconds 20 }}"></label>
+    <label>RTSP keep-alive (s)<input name="rtsp_keep_alive_seconds" type="number" min="0" max="120" placeholder="{{ or .defaults.RTSPKeepAliveSeconds 10 }}"></label>
+    <label>RTSP setup timeout (s)<input name="rtsp_setup_seconds" type="number" min="0" max="120" placeholder="{{ or .defaults.RTSPSetupSeconds 10 }}"></label>
     <label>Viewer limit<input name="max_viewers" type="number" min="0" placeholder="{{ or .defaults.MaxViewers "Unlimited" }}"></label>
   </div>
+  <p class="hint">Keep-alive and setup accept 1–120 seconds. Set keep-alive below the session timeout. Allow extra setup time for slow cameras.</p>
   <p class="hint">Reconnect after the packet timeout, waiting the retry delay between attempts. Use 1–3600 seconds or 0 to inherit.</p>
   <button type="button">Reset to defaults</button>
 </details>

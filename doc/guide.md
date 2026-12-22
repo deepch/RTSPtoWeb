@@ -76,6 +76,8 @@ Each stream is a named camera with a map of string channel IDs. Use channel `0` 
 
 Under Advanced, `retry_seconds` controls the reconnect delay and `packet_timeout_seconds` controls source silence. `max_viewers` caps viewers. Zero inherits defaults. Top-level `channel_defaults` fills empty names and URLs and zero numeric values. Boolean defaults such as `udp` and `on_demand` combine with the channel using logical OR. Set `audio` to true for audio. Avoid enabling `debug` on real credentials.
 
+For a camera that expires idle sessions after 10 seconds, set **RTSP keep-alive** (`rtsp_keep_alive_seconds`) to 5. The client sends OPTIONS during packet reads. For slow session negotiation, raise **RTSP setup timeout** (`rtsp_setup_seconds`) to 45. This covers the handshake through codec discovery after the TCP connection. The initial TCP dial still has a three-second limit. Both values accept 1–120 seconds. Zero inherits the channel defaults, then the relay default of 10 seconds each. Viewer and packet timeouts are independent.
+
 ## Audio
 
 Set `"audio":true` on the source channel. For WebRTC use G.711 μ-law (PCMU), G.711 A-law (PCMA) or Opus. The browser must negotiate both audio and video. The [example](../docs/examples/webrtc/main.js) requests one receive-only transceiver for each and combines incoming tracks into one MediaStream. It starts muted for autoplay. Use the player controls to unmute.

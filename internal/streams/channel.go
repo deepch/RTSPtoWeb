@@ -11,6 +11,7 @@ import (
 	"github.com/deepch/vdk/av/relay"
 
 	"github.com/deepch/RTSPtoWeb/internal/config"
+	"github.com/deepch/RTSPtoWeb/internal/source"
 )
 
 // Channel is one running channel: its own relay.Hub with one relay.Stream,
@@ -59,6 +60,12 @@ func newChannel(parent context.Context, opts Options, stream, id string, cfg con
 		ro.PacketTimeout = time.Duration(cfg.PacketTimeoutSeconds) * time.Second
 	}
 	dial := ro.Dial
+	if dial == nil {
+		dial = source.Dial
+		if scheme := source.Scheme(cfg.URL); scheme == "rtsp" || scheme == "rtsps" {
+			dial = source.RTSPDialer(time.Duration(cfg.RTSPSetupSeconds)*time.Second, time.Duration(cfg.RTSPKeepAliveSeconds)*time.Second)
+		}
+	}
 	ro.Dial = func(rc relay.Config) (relay.Source, error) {
 		src, err := dial(rc)
 		if err != nil {

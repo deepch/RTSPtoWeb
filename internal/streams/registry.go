@@ -23,7 +23,6 @@ import (
 	"github.com/deepch/vdk/av/relay"
 
 	"github.com/deepch/RTSPtoWeb/internal/config"
-	"github.com/deepch/RTSPtoWeb/internal/source"
 )
 
 // Errors returned by the registry.
@@ -67,9 +66,6 @@ type stream struct {
 
 // New creates an empty registry. Every channel stops when ctx is cancelled.
 func New(ctx context.Context, opts Options) *Registry {
-	if opts.Relay.Dial == nil {
-		opts.Relay.Dial = source.Dial
-	}
 	if opts.Relay.Logf == nil {
 		opts.Relay.Logf = func(format string, args ...any) { slog.Info(fmt.Sprintf(format, args...)) }
 	}
