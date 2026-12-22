@@ -38,10 +38,11 @@ func legacyWarnings(data []byte) []string {
 // fileChannel is a channel as config.json stores it, with the keys of
 // master: "audio" turns audio on, "insecure_skip_verify" is InsecureTLS.
 type fileChannel struct {
-	RetrySeconds         int `json:"retry_seconds,omitempty"`
-	PacketTimeoutSeconds int `json:"packet_timeout_seconds,omitempty"`
-	RTSPKeepAliveSeconds int `json:"rtsp_keep_alive_seconds,omitempty"`
-	RTSPSetupSeconds     int `json:"rtsp_setup_seconds,omitempty"`
+	RetrySeconds          int `json:"retry_seconds,omitempty"`
+	PacketTimeoutSeconds  int `json:"packet_timeout_seconds,omitempty"`
+	RTSPKeepAliveSeconds  int `json:"rtsp_keep_alive_seconds,omitempty"`
+	WebRTCKeyframeSeconds int `json:"webrtc_keyframe_seconds,omitempty"`
+	RTSPSetupSeconds      int `json:"rtsp_setup_seconds,omitempty"`
 
 	Name               string `json:"name,omitempty"`
 	URL                string `json:"url,omitempty"`
@@ -62,10 +63,11 @@ func (c Channel) MarshalJSON() ([]byte, error) {
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	err := enc.Encode(fileChannel{
-		RetrySeconds:         c.RetrySeconds,
-		PacketTimeoutSeconds: c.PacketTimeoutSeconds,
-		RTSPKeepAliveSeconds: c.RTSPKeepAliveSeconds,
-		RTSPSetupSeconds:     c.RTSPSetupSeconds,
+		RetrySeconds:          c.RetrySeconds,
+		PacketTimeoutSeconds:  c.PacketTimeoutSeconds,
+		RTSPKeepAliveSeconds:  c.RTSPKeepAliveSeconds,
+		WebRTCKeyframeSeconds: c.WebRTCKeyframeSeconds,
+		RTSPSetupSeconds:      c.RTSPSetupSeconds,
 
 		Name:               c.Name,
 		URL:                c.URL,
@@ -89,10 +91,11 @@ func (c *Channel) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*c = Channel{
-		RetrySeconds:         f.RetrySeconds,
-		PacketTimeoutSeconds: f.PacketTimeoutSeconds,
-		RTSPKeepAliveSeconds: f.RTSPKeepAliveSeconds,
-		RTSPSetupSeconds:     f.RTSPSetupSeconds,
+		RetrySeconds:          f.RetrySeconds,
+		PacketTimeoutSeconds:  f.PacketTimeoutSeconds,
+		RTSPKeepAliveSeconds:  f.RTSPKeepAliveSeconds,
+		WebRTCKeyframeSeconds: f.WebRTCKeyframeSeconds,
+		RTSPSetupSeconds:      f.RTSPSetupSeconds,
 
 		Name:         f.Name,
 		URL:          f.URL,

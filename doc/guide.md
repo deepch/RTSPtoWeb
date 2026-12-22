@@ -88,6 +88,8 @@ Under Advanced, `retry_seconds` controls the reconnect delay and `packet_timeout
 
 For a camera that expires idle sessions after 10 seconds, set **RTSP keep-alive** (`rtsp_keep_alive_seconds`) to 5. The client sends OPTIONS during packet reads. For slow session negotiation, raise **RTSP setup timeout** (`rtsp_setup_seconds`) to 45. This covers the handshake through codec discovery after the TCP connection. The initial TCP dial still has a three-second limit. Both values accept 1–120 seconds. Zero inherits the channel defaults, then the relay default of 10 seconds each. Viewer and packet timeouts are independent.
 
+WebRTC closes video sessions after 30 seconds without supported video packets, even if audio continues. To detect missing keyframes, set `webrtc_keyframe_seconds` to 1–120 seconds, comfortably longer than the source GOP. This replaces the video timeout with a keyframe deadline. Zero inherits the channel default, otherwise keyframe monitoring stays off. Audio-only streams still use packet activity.
+
 ## Audio
 
 Set `"audio":true` on the source channel. For WebRTC use G.711 μ-law (PCMU), G.711 A-law (PCMA) or Opus. The browser must negotiate both audio and video. The [example](../docs/examples/webrtc/main.js) requests one receive-only transceiver for each and combines incoming tracks into one MediaStream. It starts muted for autoplay. Use the player controls to unmute.

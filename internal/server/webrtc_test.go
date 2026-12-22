@@ -17,10 +17,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/deepch/vdk/av"
 	"github.com/deepch/vdk/av/relay"
+	"github.com/deepch/vdk/codec"
 	"github.com/deepch/vdk/codec/aacparser"
 	"github.com/deepch/vdk/codec/h264parser"
 	webrtc "github.com/deepch/vdk/format/webrtcv4"
@@ -526,4 +528,73 @@ func TestWebRTCBodyLimit(t *testing.T) {
 		t.Fatal("a muxer was created for a refused body")
 	default:
 	}
+}
+
+func TestForwardVideoTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		keyTimeout  time.Duration
+		packets     []av.Packet
+		wantTimeout bool
+	}{
+		{"audio alone cannot mask missing video", 0, []av.Packet{{Idx: 1}}, true},
+		{"ignored tracks cannot mask missing video", 0, []av.Packet{{Idx: 2}}, true},
+		{"ordinary video counts by default", 0, []av.Packet{{Idx: 0}}, false},
+		{"delta packets cannot mask missing IDR", time.Second, []av.Packet{{Idx: 0}, {Idx: 1}}, true},
+		{"IDR refreshes deadline", time.Second, []av.Packet{{Idx: 0, IsKeyFrame: true}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m, v := &muxer{}, newViewer()
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				go func() {
+					for {
+						for _, p := range tc.packets {
+							select {
+							case <-v.closed:
+								return
+							case v.ch <- p:
+							}
+							select {
+							case <-v.closed:
+								return
+							case <-time.After(100 * time.Millisecond):
+							}
+						}
+					}
+				}()
+				err := forward(ctx, m, v, []av.CodecData{h264(t), codec.NewPCMMulawCodecData(), aac(t)}, time.Second, tc.keyTimeout)
+				want := context.DeadlineExceeded
+				if tc.wantTimeout {
+					want = relay.ErrNoPackets
+				}
+				if !errors.Is(err, want) || !m.closed {
+					t.Fatalf("err=%v, want %v, closed=%v", err, want, m.closed)
+				}
+			})
+		})
+	}
+}
+
+func TestForwardAudioOnlyDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, v := &muxer{}, newViewer()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		go func() {
+			for {
+				select {
+				case <-v.closed:
+					return
+				case <-time.After(100 * time.Millisecond):
+					v.ch <- av.Packet{Idx: 0}
+				}
+			}
+		}()
+		err := forward(ctx, m, v, []av.CodecData{codec.NewPCMMulawCodecData()}, time.Second, time.Second)
+		if !errors.Is(err, context.DeadlineExceeded) || !m.closed {
+			t.Fatalf("audio-only viewer stopped: %v", err)
+		}
+	})
 }

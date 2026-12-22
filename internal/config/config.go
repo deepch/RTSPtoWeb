@@ -200,10 +200,11 @@ type Stream struct {
 // see legacy.go.
 type Channel struct {
 	// Zero inherits channel_defaults, then the vdk relay defaults.
-	RetrySeconds         int
-	PacketTimeoutSeconds int
-	RTSPKeepAliveSeconds int
-	RTSPSetupSeconds     int
+	RetrySeconds          int
+	PacketTimeoutSeconds  int
+	RTSPKeepAliveSeconds  int
+	WebRTCKeyframeSeconds int
+	RTSPSetupSeconds      int
 
 	Name     string
 	URL      string // rtsp://, rtsps://, srt://, rtmp://, dvrip://
@@ -323,6 +324,9 @@ func (c *Config) CheckChannel(streamID, id string, ch Channel) error {
 	if ch.RTSPSetupSeconds < 0 || ch.RTSPSetupSeconds > 120 || ch.RTSPKeepAliveSeconds < 0 || ch.RTSPKeepAliveSeconds > 120 {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q: RTSP setup and keep-alive must be 0 to 120 seconds", streamID, id))
 	}
+	if ch.WebRTCKeyframeSeconds < 0 || ch.WebRTCKeyframeSeconds > 120 {
+		errs = append(errs, fmt.Errorf("config: stream %q channel %q: WebRTC keyframe timeout must be 0 to 120 seconds", streamID, id))
+	}
 	if ch.RetrySeconds < 0 || ch.RetrySeconds > 3600 || ch.PacketTimeoutSeconds < 0 || ch.PacketTimeoutSeconds > 3600 {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q: retry and packet timeout must be 0 to 3600 seconds", streamID, id))
 	}
@@ -362,6 +366,9 @@ func (c *Config) Effective(ch Channel) Channel {
 	}
 	if ch.RTSPSetupSeconds == 0 {
 		ch.RTSPSetupSeconds = d.RTSPSetupSeconds
+	}
+	if ch.WebRTCKeyframeSeconds == 0 {
+		ch.WebRTCKeyframeSeconds = d.WebRTCKeyframeSeconds
 	}
 	if ch.RTSPKeepAliveSeconds == 0 {
 		ch.RTSPKeepAliveSeconds = d.RTSPKeepAliveSeconds
