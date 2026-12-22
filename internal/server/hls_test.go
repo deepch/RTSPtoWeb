@@ -743,6 +743,21 @@ func TestEndHLS(t *testing.T) {
 	}
 }
 
+func TestPlaylistReadyLongGOP(t *testing.T) {
+	for _, tc := range []struct {
+		count    int
+		duration string
+		ready    bool
+	}{
+		{0, "0", false}, {1, "12", false}, {2, "10", true}, {3, "4", true}, {4, "2", false}, {5, "2", true}, {2, "bad", false},
+	} {
+		body := []byte(strings.Repeat("#EXTINF:"+tc.duration+",\nseg/1.m4s\n", tc.count))
+		if playlistReady(body, 5, 2*time.Second) != tc.ready {
+			t.Fatalf("window %+v", tc)
+		}
+	}
+}
+
 // A cold LL-HLS request can overlap channel replacement. It may observe a
 // stopped channel but must never read a mutable map or invoke a nil muxer.
 func TestLLHLSPlaylistDuringReload(t *testing.T) {
