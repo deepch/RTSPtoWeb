@@ -1,260 +1,122 @@
-# RTSPtoWeb share you ip camera to world!
+**English** · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [日本語](README.ja.md) · [Deutsch](README.de.md)
 
-RTSPtoWeb converts your RTSP streams to formats consumable in a web browser
-like MSE (Media Source Extensions), WebRTC, or HLS. It's fully native Golang
-without the use of FFmpeg or GStreamer!
+# RTSPtoWeb
 
-## Table of Contents
+Watch IP cameras in a browser. One Go binary serves the UI and delivers the original camera tracks over WebRTC, MSE, HLS or LL-HLS.
 
-- [Installation](#installation)
-- [Configuration](#configuration)
-- [Command-line](#command-line)
-- [API documentation](#api-documentation)
-- [Limitations](#limitations)
-- [Performance](#performance)
-- [Authors](#authors)
-- [License](#license)
+<p align="center">
+  <img src="doc/img/desktop-live.jpg" alt="Six live cameras" width="74%">
+  &nbsp;
+  <img src="doc/img/mobile-player.jpg" alt="WebRTC on a phone" width="22%">
+</p>
 
-## Installation
+> Preview of the refactor in [#645](https://github.com/deepch/RTSPtoWeb/pull/645). The screenshots use a combined build. ONVIF requires [#638](https://github.com/deepch/RTSPtoWeb/pull/638) and outbound RTMP requires [#639](https://github.com/deepch/RTSPtoWeb/pull/639). Released images may differ.
 
-### Installation from source
+- **Live** — Select a tile, then choose another camera from the list. Other feeds keep playing. Change the channel or protocol for just that tile.
+- **Multiview** — Resize and move tiles, save named views in this browser and open a single camera full screen.
 
-1. Download source
-   ```bash
-   $ git clone https://github.com/deepch/RTSPtoWeb
-   ```
-1. CD to Directory
-   ```bash
-    $ cd RTSPtoWeb/
-   ```
-1. Test Run
-   ```bash
-    $ GO111MODULE=on go run *.go
-   ```
-1. Open Browser
-    ```bash
-    open web browser http://127.0.0.1:8083 work chrome, safari, firefox
-    ```
+| [Guide](doc/guide.md) | [Architecture](doc/architecture.md) | [API](doc/api.md) |
+|---|---|---|
+| Docker · ICE · [master](doc/guide.md#migration-from-master) | RTSP → Go → Web | HTTP · WebSocket |
 
-## Installation from docker
+## Quick start
 
-1. Run docker container
-    ```bash
-    $ docker run --name rtsp-to-web --network host ghcr.io/deepch/rtsptoweb:latest 
-    ```
-1. Open Browser
-    ```bash
-    open web browser http://127.0.0.1:8083 in chrome, safari, firefox
-    ```
-
-You may override the <a href="#example-configjson">configuration</a> `/PATH_TO_CONFIG/config.json` and mount as a docker volume:
+Use Go 1.26.10 or later. Run from this checkout with a new local file. The example starts without a camera.
 
 ```bash
-$ docker run --name rtsp-to-web \
-    -v /PATH_TO_CONFIG/config.json:/config/config.json \
-    --network host \
-    ghcr.io/deepch/rtsptoweb:latest 
+mkdir -m 700 ../camera-config &&
+cat > ../camera-config/config.json <<'JSON'
+{"server":{"http_port":"127.0.0.1:8083","http_demo":true,"ice_servers":[]},"streams":{}}
+JSON
+go run . -config ../camera-config/config.json
+```
+
+<http://127.0.0.1:8083/> — Open **Add camera**, enter your RTSP URL and save. Start with H.264. Keep this unauthenticated example on loopback.
+
+Build Docker locally. On Linux, host networking preserves the loopback binding in the example. Mount a writable configuration directory to save changes.
+
+```bash
+docker build -t rtsptoweb:local .
+docker run --rm --network host --user "$(id -u):$(id -g)" \
+  -v "$PWD/../camera-config:/config" rtsptoweb:local
+```
+
+## How it works
+
+One connection per active channel feeds multiple viewers. With `on_demand` the first viewer starts the source. Otherwise the server keeps it connected.
+
+```mermaid
+flowchart LR
+  A["RTSP / RTMP"] --> B["RTSPtoWeb"]
+  B --> C["WebRTC / MSE"]
+  B --> D["HLS / LL-HLS"]
 ```
 
 ## Configuration
 
-### Server settings
-
-```text
-debug           - enable debug output
-log_level       - log level (trace, debug, info, warning, error, fatal, or panic)
-
-http_demo       - serve static files
-http_debug      - debug http api server
-http_auth       - enable or disable HTTP Basic Auth for the HTTP Demo GUI
-http_login      - http auth login
-http_password   - http auth password
-http_port       - http server port
-http_dir        - path to serve static files from
-ice_servers     - array of servers to use for STUN/TURN
-ice_username    - username to use for STUN/TURN
-ice_credential  - credential to use for STUN/TURN
-ice_candidates  - manually set ice candidates
-webrtc_port_min - minimum WebRTC port to use (UDP)
-webrtc_port_max - maximum WebRTC port to use (UDP)
-
-https
-https_auto_tls
-https_auto_tls_name
-https_cert
-https_key
-https_port
-
-rtsp_port       - rtsp server port
-```
-
-### Stream settings
-
-```text
-name            - stream name
-```
-
-### Channel settings
-
-```text
-name            - channel name
-url             - channel rtsp url
-on_demand       - stream mode static (run any time) or ondemand (run only has viewers)
-debug           - enable debug output (RTSP client)
-audio           - enable audio
-status          - default stream status
-```
-
-#### Authorization play video
-
-1 - enable config
-
-```text
-"token": {
-"enable": true,
-"backend": "http://127.0.0.1/file.php"
-}
-```
-
-2 - try
-
-```text
-rtsp://127.0.0.1:5541/demo/0?token=you_key
-```
-
-file.php need response json
-
-```text
-   status: "1" or "0"
- ```
-
-#### RTSP pull modes
-
-  * **on demand** (on_demand=true) - only pull video from the source when there's a viewer
-  * **static** (on_demand=false) - pull video from the source constantly
-
-### Example config.json
+Replace the example address with your camera. An empty ICE list disables external STUN and TURN. For remote viewing, configure authentication, HTTPS and reachable ICE candidates.
 
 ```json
 {
   "server": {
-    "debug": true,
-    "log_level": "info",
     "http_demo": true,
-    "http_debug": false,
-    "http_auth": true,
-    "http_login": "demo",
-    "http_password": "demo",
-    "http_port": ":8083",
-    "ice_servers": ["stun:stun.l.google.com:19302"],
-    "rtsp_port": ":5541"
+    "http_port": "127.0.0.1:8083",
+    "ice_servers": []
   },
   "streams": {
-    "demo1": {
-      "name": "test video stream 1",
+    "gate": {
+      "name": "Gate",
       "channels": {
-        "0": {
-          "name": "ch1",
-          "url": "rtsp://admin:admin@YOU_CAMERA_IP/uri",
-          "on_demand": true,
-          "debug": false,
-          "audio": true,
-          "status": 0
-        },
-        "1": {
-          "name": "ch2",
-          "url": "rtsp://admin:admin@YOU_CAMERA_IP/uri",
-          "on_demand": true,
-          "debug": false,
-          "audio": true,
-          "status": 0
-        }
-      }
-    },
-    "demo2": {
-      "name": "test video stream 2",
-      "channels": {
-        "0": {
-          "name": "ch1",
-          "url": "rtsp://admin:admin@YOU_CAMERA_IP/uri",
-          "on_demand": true,
-          "debug": false,
-          "status": 0
-        },
-        "1": {
-          "name": "ch2",
-          "url": "rtsp://admin:admin@YOU_CAMERA_IP/uri",
-          "on_demand": true,
-          "debug": false,
-          "status": 0
-        }
+        "0": {"url": "rtsp://192.0.2.10/live", "on_demand": true}
       }
     }
-  },
-  "channel_defaults": {
-    "on_demand": true
   }
 }
 ```
 
-## Command-line
+[WebRTC · ICE · TURN](doc/server-settings.md) · [RTSP · RTMP · ONVIF](doc/guide.md#sources)
 
-### Use help to show available args
+## API
 
-```bash
-./RTSPtoWeb --help
-```
-
-#### Response
+List cameras and embed the MSE player. The examples assume stream ID `gate` and channel `0`.
 
 ```bash
-Usage of ./RTSPtoWeb:
-  -config string
-        config patch (/etc/server/config.json or config.json) (default "config.json")
-  -debug
-        set debug mode (default true)
+curl -fsS http://127.0.0.1:8083/streams
 ```
 
-## API documentation
+```html
+<iframe title="Gate" src="http://127.0.0.1:8083/ui/player/mse/gate/0?embed=1"
+        width="640" height="360" allow="autoplay; fullscreen"></iframe>
+```
 
-See the [API docs](/docs/api.md)
+## Gallery
+
+![Focus layout](doc/img/desktop-focus.jpg)
+
+*Focus layout · Multiview*
+
+<p align="center">
+  <img src="doc/img/desktop-player.jpg" alt="Single player" width="74%">
+  &nbsp;
+  <img src="doc/img/mobile-live.jpg" alt="Mobile grid" width="22%">
+</p>
+
+| Camera catalog | Server settings |
+|---|---|
+| ![Camera catalog](doc/img/desktop-cameras.jpg) | ![Server settings](doc/img/desktop-settings.jpg) |
 
 ## Limitations
 
-Video Codecs Supported: H264 all profiles
+No transcoding or RTSP output. Playback depends on browser codecs. HLS buffers more video than WebRTC. Shorter keyframe intervals reduce startup delay.
 
-Audio Codecs Supported: no
-
-## Performance
+## Development
 
 ```bash
-CPU usage ≈0.2%-1% one (thread) core cpu intel core i7 per stream
+CGO_ENABLED=0 go build -o rtsptoweb .
+go vet ./...
+go test -race ./...
 ```
-
-## Authors
-
-* **Andrey Semochkin** - *Initial work video* - [deepch](https://github.com/deepch)
-* **Dmitriy Vladykin** - *Initial work web UI* - [vdalex25](https://github.com/vdalex25)
-
-See also the list of [contributors](https://github.com/deepch/RTSPtoWeb/contributors) who participated in this project.
 
 ## License
 
-This project licensed. License - see the [LICENSE.md](LICENSE.md) file for details
-
-[webrtc](https://github.com/pion/webrtc) follows license MIT [license](https://raw.githubusercontent.com/pion/webrtc/master/LICENSE).
-
-[joy4](https://github.com/nareix/joy4) follows license MIT [license](https://raw.githubusercontent.com/nareix/joy4/master/LICENSE).
-
-## Other Example
-
-Examples of working with video on golang
-
-- [RTSPtoWeb](https://github.com/deepch/RTSPtoWeb)
-- [RTSPtoWebRTC](https://github.com/deepch/RTSPtoWebRTC)
-- [RTSPtoWSMP4f](https://github.com/deepch/RTSPtoWSMP4f)
-- [RTSPtoImage](https://github.com/deepch/RTSPtoImage)
-- [RTSPtoHLS](https://github.com/deepch/RTSPtoHLS)
-- [RTSPtoHLSLL](https://github.com/deepch/RTSPtoHLSLL)
-
-[![paypal.me/AndreySemochkin](https://ionicabizau.github.io/badges/paypal.svg)](https://www.paypal.me/AndreySemochkin) - You can make one-time donations via PayPal. I'll probably buy a ~~coffee~~ tea. :tea:
+[MIT](LICENSE.md) · [Andrey Semochkin](https://github.com/deepch) · [Dmitriy Vladykin](https://github.com/vdalex25) · [GitHub](https://github.com/deepch/RTSPtoWeb/graphs/contributors)
