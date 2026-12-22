@@ -309,6 +309,24 @@
     return stop;
   };
 
+  // Signaling sends one offer without trickle ICE. Give STUN and TURN a
+  // chance to supply candidates, but do not stall on an unreachable server.
+  const gatherICE = (conn, signal) => new Promise(resolve => {
+    if (signal.aborted || conn.iceGatheringState === 'complete') return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      conn.removeEventListener('icegatheringstatechange', changed);
+      resolve();
+    };
+    const changed = () => {
+      if (conn.iceGatheringState === 'complete') done();
+    };
+    const timer = setTimeout(done, 2500);
+    conn.addEventListener('icegatheringstatechange', changed);
+    signal.addEventListener('abort', done);
+  });
+
   const startWebrtc = (video, url, stage) => {
     let dead = false;
     let pc = null;
@@ -386,6 +404,8 @@
         conn.addTransceiver('video', { direction: 'sendrecv' });
         conn.addTransceiver('audio', { direction: 'sendrecv' });
         await conn.setLocalDescription(await conn.createOffer());
+        if (conn !== pc) return;
+        await gatherICE(conn, request.signal);
         if (conn !== pc) return;
         const res = await fetch(url, {
           signal: request.signal,

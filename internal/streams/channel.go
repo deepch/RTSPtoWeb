@@ -63,7 +63,7 @@ func newChannel(parent context.Context, opts Options, stream, id string, cfg con
 	if dial == nil {
 		dial = source.Dial
 		if scheme := source.Scheme(cfg.URL); scheme == "rtsp" || scheme == "rtsps" {
-			dial = source.RTSPDialer(time.Duration(cfg.RTSPSetupSeconds)*time.Second, time.Duration(cfg.RTSPKeepAliveSeconds)*time.Second)
+			dial = source.RTSPDialer(time.Duration(cfg.RTSPSetupSeconds)*time.Second, time.Duration(cfg.RTSPKeepAliveSeconds)*time.Second, cfg.RTSPDescribeWildcard)
 		}
 	}
 	ro.Dial = func(rc relay.Config) (relay.Source, error) {
