@@ -3,7 +3,7 @@ module github.com/deepch/RTSPtoWeb/test/parity
 go 1.26.10
 
 require (
-	github.com/gobwas/ws v1.5.0
+	github.com/gobwas/ws v1.6.1
 	github.com/pion/webrtc/v4 v4.2.30
 )
 
