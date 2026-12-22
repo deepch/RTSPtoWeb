@@ -171,6 +171,7 @@ func (s *Server) recordMP4(c *streams.Channel, dur, noVideo time.Duration, start
 		return "", fmt.Errorf("codecs: %w", err)
 	}
 	codecs, gen := v.Codecs()
+	codecs = limitChannelTracks(c, codecs)
 
 	idx, keep := mp4Tracks(codecs)
 	for i, cd := range codecs {
@@ -227,10 +228,11 @@ func (s *Server) recordMP4(c *streams.Channel, dur, noVideo time.Duration, start
 	return name, nil
 }
 
-// mp4Tracks keeps the tracks MP4 supports; idx maps source to output
-// index, -1 for a track without output. A nil element of codecs is a
-// track without output.
+// mp4Tracks keeps the tracks MP4 supports among the first maxTracks; idx
+// maps source to output index, -1 for a track without output. A nil
+// element of codecs is a track without output.
 func mp4Tracks(codecs []av.CodecData) (idx []int8, keep []av.CodecData) {
+	codecs = limitTracks(codecs) // before the int8 conversion below
 	idx = make([]int8, len(codecs))
 	for i, cd := range codecs {
 		idx[i] = -1
@@ -302,12 +304,12 @@ func copyMP4(dst *mp4.Muxer, v packetViewer, done <-chan struct{}, codecs []av.C
 			return n, nil
 		}
 		if now, g := v.Codecs(); g != gen {
-			if !sameCodecs(now, codecs) {
+			if !sameCodecs(limitTracks(now), codecs) {
 				return n, nil // the camera reconnected with other codecs
 			}
 			gen = g // reconnected with the same SPS/PPS: go on
 		}
-		if pkt.Idx < 0 || int(pkt.Idx) >= len(idx) || codecs[pkt.Idx] == nil {
+		if !counted(pkt) || int(pkt.Idx) >= len(idx) || int(pkt.Idx) >= len(codecs) || codecs[pkt.Idx] == nil {
 			continue
 		}
 		video := codecs[pkt.Idx].Type().IsVideo()

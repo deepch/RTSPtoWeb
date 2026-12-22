@@ -262,3 +262,74 @@ func TestSaveLimits(t *testing.T) {
 		}
 	}
 }
+
+// TestTrustedProxies: missing means the local host, [] trusts nobody, a
+// bare IP is one address, and an invalid entry fails Normalize. An
+// explicit [] survives a save.
+func TestTrustedProxies(t *testing.T) {
+	for _, tc := range []struct {
+		data string
+		want []string
+	}{
+		{`{}`, []string{"127.0.0.1/32", "::1/128"}},
+		{`{"server": {"trusted_proxies": []}}`, []string{}},
+		{`{"server": {"trusted_proxies": ["10.0.0.0/8", "192.168.1.7", "fd00::1"]}}`, []string{"10.0.0.0/8", "192.168.1.7/32", "fd00::1/128"}},
+	} {
+		cfg, _, err := Parse([]byte(tc.data))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.data, err)
+		}
+		got, err := cfg.Server.Proxies()
+		if err != nil {
+			t.Fatal(err)
+		}
+		gs := []string{}
+		for _, p := range got {
+			gs = append(gs, p.String())
+		}
+		if !reflect.DeepEqual(gs, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.data, gs, tc.want)
+		}
+	}
+	for _, bad := range []string{`"10.0.0.0/33"`, `"example.com"`, `""`} {
+		if _, _, err := Parse([]byte(`{"server": {"trusted_proxies": [` + bad + `]}}`)); err == nil || !strings.Contains(err.Error(), "trusted_proxies") {
+			t.Errorf("%s: err %v", bad, err)
+		}
+	}
+
+	cfg, _, err := Parse([]byte(`{"server": {"trusted_proxies": []}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	if !strings.Contains(string(data), `"trusted_proxies": []`) {
+		t.Errorf("saved file lost the empty list:\n%s", data)
+	}
+}
+
+// TestTokenCacheTTL: empty is 10s, "0" turns the cache off, garbage and
+// negative durations fail.
+func TestTokenCacheTTL(t *testing.T) {
+	for data, want := range map[string]time.Duration{
+		`{}`: 10 * time.Second,
+		`{"server": {"token": {"cache_ttl": "3s"}}}`: 3 * time.Second,
+		`{"server": {"token": {"cache_ttl": "0"}}}`:  0,
+	} {
+		cfg, _, err := Parse([]byte(data))
+		if err != nil {
+			t.Fatalf("%s: %v", data, err)
+		}
+		if got := cfg.Server.Token.TTL(); got != want {
+			t.Errorf("%s: %v, want %v", data, got, want)
+		}
+	}
+	for _, bad := range []string{`"soon"`, `"-1s"`} {
+		if _, _, err := Parse([]byte(`{"server": {"token": {"cache_ttl": ` + bad + `}}}`)); err == nil {
+			t.Errorf("%s: no error", bad)
+		}
+	}
+}

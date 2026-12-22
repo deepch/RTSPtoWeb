@@ -115,7 +115,9 @@ func (b *tokenBackend) last() (tokenRequest, string, int) {
 // proto, and the management API is not asked.
 func TestToken(t *testing.T) {
 	b := newTokenBackend(t)
-	e := newEnv(t, `{"server": {"token": {"enable": true, "backend": "`+b.URL+`"}}, "streams": {}}`,
+	// The httptest peer 192.0.2.1 is the trusted proxy that adds
+	// X-Forwarded-For; the cache is off so every request asks.
+	e := newEnv(t, `{"server": {"trusted_proxies": ["192.0.2.1", "10.0.0.0/8"], "token": {"enable": true, "cache_ttl": "0", "backend": "`+b.URL+`"}}, "streams": {}}`,
 		func(o *Options) { o.TokenTimeout = 200 * time.Millisecond })
 	routes := map[string]string{
 		ProtoHLS:    "GET /stream/{uuid}/channel/{channel}/hls/live/index.m3u8",

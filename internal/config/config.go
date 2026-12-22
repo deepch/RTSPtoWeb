@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -79,6 +80,40 @@ type Server struct {
 	// limits cannot be turned off.
 	SaveMaxPerChannel int `json:"save_max_per_channel,omitempty"`
 	SaveMaxTotal      int `json:"save_max_total,omitempty"`
+	// TrustedProxies lists the proxies, as CIDRs or IPs, whose
+	// X-Forwarded-For and X-Real-IP headers name the client sent to the
+	// token backend. Missing means DefaultTrustedProxies (a proxy on the
+	// same host); an empty list trusts nobody. A pointer, so that an
+	// explicit [] survives a save. See Proxies.
+	TrustedProxies *[]string `json:"trusted_proxies,omitempty"`
+}
+
+// DefaultTrustedProxies are trusted when trusted_proxies is missing, so
+// nginx on the same host keeps working.
+var DefaultTrustedProxies = []string{"127.0.0.1/32", "::1/128"}
+
+// Proxies parses trusted_proxies, or DefaultTrustedProxies when it is
+// missing. A bare IP is a single-address prefix.
+func (s Server) Proxies() ([]netip.Prefix, error) {
+	list := DefaultTrustedProxies
+	if s.TrustedProxies != nil {
+		list = *s.TrustedProxies
+	}
+	out := make([]netip.Prefix, 0, len(list))
+	for _, v := range list {
+		v = strings.TrimSpace(v)
+		if p, err := netip.ParsePrefix(v); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(v)
+		if err != nil {
+			return nil, fmt.Errorf("config: trusted_proxies: %q is not a CIDR or an IP", v)
+		}
+		a = a.Unmap()
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out, nil
 }
 
 // The defaults of the save/mp4 limits.
@@ -135,6 +170,23 @@ func (s Server) checkSave() error {
 type Token struct {
 	Enable  bool   `json:"enable,omitempty"`
 	Backend string `json:"backend,omitempty"`
+	// CacheTTL is how long a granted answer of the backend is reused, a Go
+	// duration. Empty means DefaultTokenCacheTTL; "0" turns the cache off.
+	// A revoked token keeps working until its entry expires.
+	CacheTTL string `json:"cache_ttl,omitempty"`
+}
+
+// DefaultTokenCacheTTL is used when token.cache_ttl is empty.
+const DefaultTokenCacheTTL = 10 * time.Second
+
+// TTL returns cache_ttl: DefaultTokenCacheTTL when it is empty, 0 when the
+// cache is off. Normalize has checked it.
+func (t Token) TTL() time.Duration {
+	if strings.TrimSpace(t.CacheTTL) == "" {
+		return DefaultTokenCacheTTL
+	}
+	d, _ := time.ParseDuration(strings.TrimSpace(t.CacheTTL))
+	return d
 }
 
 // Stream is a named group of channels.
@@ -215,6 +267,14 @@ func (c *Config) Normalize() error {
 	}
 	if err := c.Server.checkSave(); err != nil {
 		errs = append(errs, err)
+	}
+	if _, err := c.Server.Proxies(); err != nil {
+		errs = append(errs, err)
+	}
+	if v := strings.TrimSpace(c.Server.Token.CacheTTL); v != "" {
+		if d, err := time.ParseDuration(v); err != nil || d < 0 {
+			errs = append(errs, fmt.Errorf("config: token.cache_ttl %q is not a duration such as \"10s\" (\"0\" turns the cache off)", c.Server.Token.CacheTTL))
+		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(c.Streams)) {
 		if err := c.CheckStream(id, c.Streams[id]); err != nil {
