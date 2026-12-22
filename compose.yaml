@@ -1,0 +1,14 @@
+services:
+  rtsptoweb:
+    build: .
+    ports:
+      - "127.0.0.1:8083:8083"
+    volumes:
+      - config:/config
+      - recordings:/app/save
+      - certificates:/cache
+    stop_grace_period: 30s
+volumes:
+  config:
+  recordings:
+  certificates:

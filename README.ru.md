@@ -28,7 +28,7 @@ mkdir -m 700 ../camera-config &&
 cat > ../camera-config/config.json <<'JSON'
 {"server":{"http_port":"127.0.0.1:8083","http_demo":true,"ice_servers":[]},"streams":{}}
 JSON
-go run . -config ../camera-config/config.json
+go run ./cmd/rtsptoweb -config ../camera-config/config.json
 ```
 
 <http://127.0.0.1:8083/> — Откройте **Add camera**, вставьте RTSP-адрес и сохраните. Начните с H.264. В примере нет авторизации, оставьте его на петлевом интерфейсе.
@@ -112,7 +112,9 @@ curl -fsS http://127.0.0.1:8083/streams
 ## Разработка
 
 ```bash
-CGO_ENABLED=0 go build -o rtsptoweb .
+CGO_ENABLED=0 go build -o rtsptoweb ./cmd/rtsptoweb
+make check CONFIG=../camera-config/config.json
+bin/rtsptoweb --version
 go vet ./...
 go test -race ./...
 ```

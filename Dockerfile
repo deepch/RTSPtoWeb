@@ -30,9 +30,10 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG TARGETOS TARGETARCH TARGETVARIANT
+ARG VERSION=dev
 RUN if [ "$TARGETARCH" = arm ]; then export GOARM="${TARGETVARIANT#v}"; fi; \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags "-s -w" -o /rtsptoweb .
+    go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /rtsptoweb ./cmd/rtsptoweb
 # Directories the application writes, owned by the nonroot user and copied
 # into the final image on both bases: /cache, /config with the default
 # config.json (Save writes a temporary file next to it and renames it), and

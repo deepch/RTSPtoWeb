@@ -137,3 +137,7 @@ viewer's Basic Auth, these GET routes answer `403` in the envelope
 
 Hosts listed in `cross_origin_domains` count as own. Requests without these
 headers (curl, scripts, Home Assistant) work as in master.
+
+## Runnable examples
+
+After creating the gate stream above, open the local HTML files for [MSE](../docs/examples/mse/index.html), [WebRTC](../docs/examples/webrtc/index.html), [HLS](../docs/examples/hls/index.html) or [LL-HLS](../docs/examples/hlsll/index.html). They assume a local server with the UI enabled, default cross-origin policy and no viewer token. The playlist examples load the bundled HLS library from the server. For production use same-origin URLs and configure viewer authorization.

@@ -12,24 +12,12 @@
     "https_auto_tls": false,
     "https_auto_tls_name": "",
     "log_level": "info",
-    "ice_servers": ["stun:stun.l.google.com:19302"],
+    "ice_servers": [],
     "ice_username": "",
     "ice_credential": "",
     "ice_candidates": [],
     "webrtc_port_min": 0,
     "webrtc_port_max": 0
   },
-  "streams": {
-    "demo": {
-      "name": "Demo camera",
-      "channels": {
-        "0": {
-          "name": "ch0",
-          "url": "rtsp://admin:admin@176.117.205.3:5541/video1",
-          "on_demand": true,
-          "audio": true
-        }
-      }
-    }
-  }
+  "streams": {}
 }

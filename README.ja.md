@@ -28,7 +28,7 @@ mkdir -m 700 ../camera-config &&
 cat > ../camera-config/config.json <<'JSON'
 {"server":{"http_port":"127.0.0.1:8083","http_demo":true,"ice_servers":[]},"streams":{}}
 JSON
-go run . -config ../camera-config/config.json
+go run ./cmd/rtsptoweb -config ../camera-config/config.json
 ```
 
 <http://127.0.0.1:8083/> — **Add camera** を開き、RTSP URL を入力して保存します。まず H.264 をお試しください。この例では認証を使用しないため、ループバックに限定してください。
@@ -112,7 +112,9 @@ curl -fsS http://127.0.0.1:8083/streams
 ## 開発
 
 ```bash
-CGO_ENABLED=0 go build -o rtsptoweb .
+CGO_ENABLED=0 go build -o rtsptoweb ./cmd/rtsptoweb
+make check CONFIG=../camera-config/config.json
+bin/rtsptoweb --version
 go vet ./...
 go test -race ./...
 ```

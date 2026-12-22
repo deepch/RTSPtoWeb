@@ -29,6 +29,11 @@ jobs:
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
       - name: Vet
         run: go vet ./...
+      - name: Check CLI and Compose
+        run: |
+          make build check
+          bin/rtsptoweb --version
+          docker compose config -q
       - name: Unit tests with the race detector
         run: go test -race -short ./...
       - name: End-to-end tests
@@ -37,7 +42,7 @@ jobs:
         run: |
           for target in linux/386 linux/amd64 linux/arm/6 linux/arm/7 linux/arm64 windows/amd64 windows/386 darwin/arm64; do
             IFS=/ read -r os arch arm <<< "$target"
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOARM=$arm go build -o /dev/null . || exit 1
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOARM=$arm go build -o /dev/null ./cmd/rtsptoweb || exit 1
           done
 
   docker:
