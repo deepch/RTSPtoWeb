@@ -78,6 +78,8 @@ flowchart LR
 
 ## API
 
+[WHEP 再生](docs/whep.md) では SDP とセッション URL を使用します。
+
 カメラ一覧を取得し、MSE プレーヤーを埋め込みます。例ではストリーム ID に `gate`、チャンネルに `0` を使います。
 
 ```bash

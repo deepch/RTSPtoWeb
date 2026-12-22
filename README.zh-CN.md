@@ -78,6 +78,8 @@ flowchart LR
 
 ## 接口
 
+[WHEP 播放](docs/whep.md)使用 SDP 和会话 URL。
+
 列出摄像机并嵌入 MSE 播放器。示例使用流 ID `gate` 和通道 `0`。
 
 ```bash

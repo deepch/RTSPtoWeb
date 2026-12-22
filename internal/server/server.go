@@ -16,6 +16,7 @@ import (
 	"mime"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -73,6 +74,7 @@ type Server struct {
 
 	rec recordings // of save/mp4
 
+	whep  sync.Map // opaque session ID to *whepSession
 	onvif onvifState
 }
 
@@ -115,6 +117,7 @@ func New(reg *streams.Registry, opts Options) *Server {
 // routes registers the management API of master. Every route is behind
 // Basic Auth when http_login and http_password are set.
 func (s *Server) routes() {
+	s.whepRoutes()
 	s.api("GET /server/settings", s.serverSettings)
 	s.api("POST /server/settings", s.serverSettings)
 	s.api("GET /clients", s.listClients)
@@ -182,6 +185,13 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With, x-access-token")
 	h.Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT, DELETE")
+	if strings.HasSuffix(r.URL.Path, "/whep") || strings.Contains(r.URL.Path, "/whep/") {
+		h.Set("Access-Control-Allow-Methods", "HEAD, POST, OPTIONS, PATCH, DELETE")
+		h.Add("Access-Control-Allow-Headers", "If-Match")
+		h.Set("Access-Control-Expose-Headers", "Location, Link, Accept-Patch, ETag")
+		h.Set("Accept-Patch", trickle)
+		h.Set("Cache-Control", "no-store")
+	}
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
 		return

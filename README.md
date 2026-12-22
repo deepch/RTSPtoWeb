@@ -78,6 +78,8 @@ Replace the example address with your camera. An empty ICE list disables externa
 
 ## API
 
+[WHEP playback](docs/whep.md) uses raw SDP and a session URL.
+
 List cameras and embed the MSE player. The examples assume stream ID `gate` and channel `0`.
 
 ```bash

@@ -78,6 +78,8 @@ Ersetze die Beispieladresse durch die deiner Kamera. Eine leere ICE-Liste deakti
 
 ## API
 
+[WHEP-Wiedergabe](docs/whep.md) verwendet SDP und eine Sitzungs-URL.
+
 Liste die Kameras auf und bette den MSE-Player ein. Die Beispiele verwenden die Stream-ID `gate` und Kanal `0`.
 
 ```bash

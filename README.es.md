@@ -78,6 +78,8 @@ Sustituye la dirección por la de tu cámara. Una lista ICE vacía desactiva STU
 
 ## API
 
+[La reproducción WHEP](docs/whep.md) usa SDP y una URL de sesión.
+
 Lista las cámaras e integra el reproductor MSE. Los ejemplos usan el flujo `gate` y el canal `0`.
 
 ```bash

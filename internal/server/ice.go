@@ -30,6 +30,12 @@ func ListenICE(port int) (ice.UDPMux, ice.TCPMux, error) {
 
 // configureICE puts the peer on the shared port, if there is one.
 func (s *Server) configureICE(se *pion.SettingEngine) {
+	// An explicit loopback-only candidate list is useful for isolated demos.
+	if ips := s.opts.Config.Server.ICECandidates; len(ips) == 1 && net.ParseIP(ips[0]).IsLoopback() {
+		se.SetIncludeLoopbackCandidate(true)
+		se.SetIPFilter(func(ip net.IP) bool { return ip.Equal(net.ParseIP(ips[0])) })
+		se.SetRemoteIPFilter(func(ip net.IP) bool { return ip.IsLoopback() })
+	}
 	o := s.opts.WebRTC
 	if o.ICEUDPMux == nil && o.ICETCPMux == nil {
 		return
