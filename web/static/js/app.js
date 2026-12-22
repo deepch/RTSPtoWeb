@@ -431,7 +431,8 @@
     video.addEventListener('dblclick', () => field(stage, 'full')?.click());
   };
 
-  const attachPlayback = (stage, uuid, channel, kind) => {
+  const attachPlayback = (stage, uuid, channel, kind, alternate) => {
+    const preferred = channel;
     const video = stage.querySelector('video');
     let dispose, timer, watchdog, probe;
     let attempts = 0;
@@ -448,6 +449,7 @@
     const run = () => {
       cancel();
       const id = generation;
+      stage.dataset.channelPlaying = channel;
       const url = mediaURL(uuid, channel, kind);
       let last = performance.now(), progress = 0, stable = last;
       const fail = async (reason, status) => {
@@ -467,6 +469,7 @@
         }
         if (pending !== generation) return;
         if (status === 401 || status === 403) return showError(stage, 'Access denied');
+        if (alternate) channel = channel === preferred ? alternate : preferred;
         const seconds = Math.min(30, Math.ceil((0.6 + Math.random() * 0.4) * 2 ** Math.min(++attempts, 5)));
         showError(stage, reason + ' · Retry in ' + seconds + 's');
         timer = setTimeout(run, seconds * 1000);
@@ -491,6 +494,7 @@
     const pause = field(stage, 'pause');
     const restart = () => {
       attempts = 0;
+      channel = preferred;
       if (pause) pause.textContent = 'Pause';
       run();
     };

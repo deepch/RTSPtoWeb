@@ -55,7 +55,7 @@ function initWall(attachPlayback) {
   const validScale = (value) => ['contain', 'cover', 'fill'].includes(value);
   let sequence = 0;
   const newID = () => Date.now().toString(36) + '-' + ++sequence;
-  const same = (a, b) => a?.uuid === b?.uuid && a?.channel === b?.channel && a?.playerType === b?.playerType;
+  const same = (a, b) => !!a?.manual === !!b?.manual && a?.uuid === b?.uuid && a?.channel === b?.channel && a?.playerType === b?.playerType;
   const plain = (at) => ({ tileId: newID(), at, w: 1, h: 1, fit: '', camera: null });
   const rect = ({ at, w, h }) => ({ at, w, h });
   const nodes = new Map();
@@ -142,9 +142,28 @@ function initWall(attachPlayback) {
     btn.dataset.protocol = option.value;
     byID('protocols').append(btn);
   }
-  channels.onchange = () => change(active, { ...active.camera, channel: channels.value });
+  channels.onchange = () => change(active, { ...active.camera, channel: channels.value || active.camera.channel, manual: !!channels.value });
   byID('switch-camera').onclick = () => choose(active);
   expandButton.onclick = () => expand(active);
+  const pairs = new Map(Object.entries(read('cameraQuality', {})));
+  const main = byID('main-channel'), sub = byID('sub-channel');
+  const pairFor = (camera) => {
+    const pair = pairs.get(camera?.uuid);
+    const ids = catalog.get(camera?.uuid)?.channels;
+    return pair && ids?.includes(pair.main) && ids.includes(pair.sub) && pair.main !== pair.sub ? pair : null;
+  };
+  function configure(pair) {
+    if (!active.camera || (pair && pair.main === pair.sub)) return;
+    if (pair) pairs.set(active.camera.uuid, pair);
+    else pairs.delete(active.camera.uuid);
+    write('cameraQuality', Object.fromEntries(pairs));
+    change(active, {...active.camera, manual:false});
+    render(false);
+  }
+  byID('pair').onclick = () => configure({main:main.value, sub:sub.value});
+  byID('unpair').onclick = () => configure(null);
+  document.addEventListener('fullscreenchange', () => render(false));
+
   function activate(t) {
     active = t;
     const camera = t.camera;
@@ -158,7 +177,15 @@ function initWall(attachPlayback) {
       item.setAttribute('aria-pressed', String(item.dataset.sourceId === camera?.uuid));
     channels.hidden = !info || info.channels.length < 2;
     channels.replaceChildren(...(info?.channels || []).map((ch) => new Option('Ch ' + ch, ch)));
-    if (camera) channels.value = camera.channel;
+    byID('quality').hidden = channels.hidden;
+    const pair = pairFor(camera);
+    for (const select of [main, sub]) {
+      select.replaceChildren(...(info?.channels || []).map(ch => new Option(ch,ch)));
+    }
+    main.value = pair?.main || info?.channels[0] || '';
+    sub.value = pair?.sub || info?.channels[1] || '';
+    if (pair) channels.prepend(new Option('Auto',''));
+    if (camera) channels.value = pair && !camera.manual ? '' : camera.channel;
     for (const btn of byID('protocols').children) {
       btn.disabled = !camera;
       btn.setAttribute('aria-pressed', String(btn.dataset.protocol === camera?.playerType));
@@ -174,7 +201,7 @@ function initWall(attachPlayback) {
     if (!item || !catalog.get(item.uuid)?.channels.includes(String(item.channel))) return null;
     const type = item.playerType || item.type;
     const playerType = [...mode.options].some((o) => o.value === type) ? type : 'mse';
-    return { uuid: item.uuid, channel: String(item.channel), playerType };
+    return { uuid: item.uuid, channel: String(item.channel), playerType, ...(item.manual ? {manual:true} : {}) };
   };
   const position = (at) => 'Row ' + (Math.floor(at / cols) + 1) + ', column ' + ((at % cols) + 1);
   function indices({ at, w, h }) {
@@ -241,6 +268,7 @@ function initWall(attachPlayback) {
   function release(t) {
     const entry = nodes.get(t);
     if (!entry) return;
+    clearTimeout(entry.switchTimer);
     entry.stop?.();
     entry.cell.remove();
     nodes.delete(t);
@@ -260,7 +288,7 @@ function initWall(attachPlayback) {
     for (const t of tiles) {
       if (!nodes.has(t)) {
         const cell = byID('tile-template').content.firstElementChild.cloneNode(true);
-        nodes.set(t, { cell, camera: null });
+        nodes.set(t, { cell, camera: null, key:'' });
 
         grid.append(cell);
       }
@@ -283,7 +311,21 @@ function initWall(attachPlayback) {
       cell.querySelector('[data-move]').setAttribute('aria-label', 'Edit tile. ' + position(t.at));
       cell.querySelector('[data-add]').hidden = !!t.camera;
       // Geometry and history changes keep the media session when the source key matches.
-      if (same(entry.camera, t.camera)) continue;
+      const pair = !t.camera?.manual && pairFor(t.camera);
+      const large = cell.classList.contains('large') || document.fullscreenElement === cell || (cols === 1 && rows === 1);
+      const desired = pair ? (large ? pair.main : pair.sub) : t.camera?.channel;
+      const key = pair ? JSON.stringify([pair, desired]) : '';
+      if (same(entry.camera, t.camera) && entry.key === key) continue;
+      clearTimeout(entry.switchTimer);
+      if (same(entry.camera, t.camera) && entry.camera && entry.key && key && !entry.ready) {
+        entry.switchTimer = setTimeout(() => {
+          entry.ready = true;
+          render(false);
+          entry.ready = false;
+        }, 600);
+        continue;
+      }
+      entry.key = key;
       if (entry.camera && t.camera && cell.dataset.state === 'live') entry.previous = entry.camera;
       if (!t.camera) entry.previous = null;
       if (entry.stop) {
@@ -304,7 +346,8 @@ function initWall(attachPlayback) {
         const camera = cell.querySelector('[data-replace]');
         camera.textContent = info.name;
         camera.title = 'Replace ' + info.name + ' · ' + uuid;
-        entry.stop = attachPlayback(cell, uuid, channel, playerType);
+        const alternate = pair && (desired === pair.main ? pair.sub : pair.main);
+        entry.stop = attachPlayback(cell, uuid, desired, playerType, alternate);
       }
     }
     activate(tiles.includes(active) ? active : tiles.find((t) => t.camera) || tiles[0]);
@@ -626,6 +669,7 @@ function initWall(attachPlayback) {
       const large = on && item === cell;
       item.classList.toggle('large', !!large);
     }
+    if (pairs.size) render(false);
     if (t) activate(t);
     else if (nodes.has(active)) activate(active);
     cell?.focus();
