@@ -28,7 +28,7 @@ mkdir -m 700 ../camera-config &&
 cat > ../camera-config/config.json <<'JSON'
 {"server":{"http_port":"127.0.0.1:8083","http_demo":true,"ice_servers":[]},"streams":{}}
 JSON
-go run . -config ../camera-config/config.json
+go run ./cmd/rtsptoweb -config ../camera-config/config.json
 ```
 
 <http://127.0.0.1:8083/> — Abra **Add camera**, informe a URL RTSP e salve. Comece com H.264. Mantenha este exemplo sem autenticação restrito à interface de loopback.
@@ -112,7 +112,9 @@ Sem transcodificação ou saída RTSP. A reprodução depende dos codecs do nave
 ## Desenvolvimento
 
 ```bash
-CGO_ENABLED=0 go build -o rtsptoweb .
+CGO_ENABLED=0 go build -o rtsptoweb ./cmd/rtsptoweb
+make check CONFIG=../camera-config/config.json
+bin/rtsptoweb --version
 go vet ./...
 go test -race ./...
 ```

@@ -21,7 +21,7 @@ A full run takes about 1–2 minutes; slow parts run in parallel.
 | Variable | Meaning |
 |---|---|
 | `PARITY_MODE` | `master` or `refactor` (default `refactor`) |
-| `PARITY_BIN` | binary under test; default: `go build` of the repository root into a temp dir |
+| `PARITY_BIN` | binary under test; default: `go build` of ./cmd/rtsptoweb into a temp dir |
 | `PARITY_REPO` | repository root used for the build, `web/`, `config.json` and examples (default `../..`) |
 | `PARITY_MEDIAMTX` | path to mediamtx; otherwise `mediamtx` in PATH, otherwise release v1.9.3 is downloaded to `$TMPDIR/rtsptoweb-parity-cache` (tests that need it are skipped if that fails) |
 | `PARITY_DOCKER=1` | also run item 14 (`docker.sh`) |

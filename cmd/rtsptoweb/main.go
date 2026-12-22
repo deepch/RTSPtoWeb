@@ -1,27 +1,18 @@
-// RTSPtoWeb restreams cameras to the browser over WebRTC, MSE and HLS.
-//
-// main and run follow RTSPtoWebRTC main.go (github.com/deepch/RTSPtoWebRTC
-// 46e6452): flags, signals, run(ctx, args, stderr) and graceful shutdown.
-// The streams registry is built like the relay hub in RTSPtoWebRTC run, and
-// internal/server is its handler as there, with the ICE port of webrtc_port
-// opened here as in RTSPtoWebRTC run; the other players and the UI are
-// wired in by the next stages. https.go adds the HTTPS listener of master next to
-// the HTTP one, and the port 80 listener of https_auto_tls; all are shut
-// down together.
+// Command rtsptoweb relays camera feeds to browsers.
 package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"io"
-	"log"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/urfave/cli/v2"
 
 	"github.com/deepch/RTSPtoWeb/internal/config"
 	"github.com/deepch/RTSPtoWeb/internal/push"
@@ -33,16 +24,61 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stderr); err != nil {
-		log.Fatal(err)
+		fmt.Fprintln(os.Stderr, "rtsptoweb:", err)
+		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, args []string, stderr io.Writer) error {
-	cfg, path, err := loadConfig(args, stderr)
-	if err != nil {
-		return err
-	}
+var version = "dev"
 
+func run(ctx context.Context, args []string, stderr io.Writer) error {
+	return runCLI(ctx, args, os.Stdout, stderr, serve)
+}
+
+type startFunc func(context.Context, *config.Config, string) error
+
+func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, start startFunc) error {
+	app := &cli.App{
+		Name: "rtsptoweb", Version: version,
+		Usage:     "Serve camera streams over WebRTC, MSE, HLS and LL-HLS",
+		UsageText: "rtsptoweb [options]",
+		Writer:    stdout, ErrWriter: stderr, HideHelpCommand: true,
+		Flags: []cli.Flag{
+			&cli.PathFlag{Name: "config", Aliases: []string{"c"}, Value: "config.json", Usage: "Read and save configuration at FILE", TakesFile: true},
+			&cli.BoolFlag{Name: "check", Usage: "Validate the configuration and exit without starting listeners or cameras"},
+			&cli.BoolFlag{Name: "debug", Usage: "Ignored for compatibility. Set server.log_level in the configuration"},
+		},
+		Action: func(c *cli.Context) error {
+			if c.NArg() != 0 {
+				return fmt.Errorf("unexpected arguments: use -debug=false for a boolean flag")
+			}
+			path := c.Path("config")
+			if path == "" {
+				return fmt.Errorf("config path must not be empty")
+			}
+			cfg, warnings, err := config.Load(path)
+			if err != nil {
+				return err
+			}
+			if c.IsSet("debug") {
+				fmt.Fprintln(stderr, "warning: -debug is ignored, use server.log_level")
+			}
+			for _, w := range warnings {
+				fmt.Fprintln(stderr, "warning:", w)
+			}
+			if c.Bool("check") {
+				fmt.Fprintf(stdout, "Configuration valid (%d streams)\n", len(cfg.Streams))
+				return nil
+			}
+			level, _ := config.ParseLogLevel(cfg.Server.LogLevel)
+			slog.SetDefault(slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level})))
+			return start(c.Context, cfg, path)
+		},
+	}
+	return app.RunContext(ctx, append([]string{app.Name}, args...))
+}
+
+func serve(ctx context.Context, cfg *config.Config, path string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// RTMP push (stage 9): the pushers of a channel run with it.
@@ -136,38 +172,4 @@ func shutdown(ctx context.Context, cancel context.CancelFunc, servers []*http.Se
 		slog.Warn("shutdown: channels, RTMP pushes, recordings or HLS sessions still running, MP4 files may be incomplete")
 	}
 	return err
-}
-
-// loadConfig reads the file named by -config, sets up logging at its
-// log_level and logs the config warnings. It returns the path, where the
-// config is saved back to (issue #398).
-func loadConfig(args []string, stderr io.Writer) (*config.Config, string, error) {
-	fl := flag.NewFlagSet("rtsptoweb", flag.ContinueOnError)
-	fl.SetOutput(stderr)
-	path := fl.String("config", "config.json", "path to the config file; changes made in the UI or API are saved to it")
-	// -debug of master did nothing; it is still accepted so old command
-	// lines start, and only warns.
-	fl.Bool("debug", false, "ignored, kept for old command lines; use log_level in the config")
-	if err := fl.Parse(args); err != nil {
-		return nil, "", err
-	}
-	if fl.NArg() > 0 {
-		// "-debug false" would stop parsing at "false" and skip the rest.
-		return nil, "", fmt.Errorf("unexpected arguments %q; use -debug=false for a boolean flag", fl.Args())
-	}
-	debugFlag := false
-	fl.Visit(func(f *flag.Flag) { debugFlag = debugFlag || f.Name == "debug" })
-	cfg, warnings, err := config.Load(*path)
-	if err != nil {
-		return nil, "", err
-	}
-	level, _ := config.ParseLogLevel(cfg.Server.LogLevel) // checked by Load
-	slog.SetDefault(slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level})))
-	if debugFlag {
-		slog.Warn("flag -debug is ignored and has no effect, use log_level in the config")
-	}
-	for _, w := range warnings {
-		slog.Warn(w)
-	}
-	return cfg, *path, nil
 }

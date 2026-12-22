@@ -4,22 +4,34 @@
 
 ## Install
 
-This guide follows the [viewer changes](https://github.com/deepch/RTSPtoWeb/pull/645), not an image tagged latest. To reproduce the viewer snapshot before integration, fetch the PR head.
+This guide follows the [viewer changes](https://github.com/deepch/RTSPtoWeb/pull/645), not an image tagged latest. To build the integrated branch, fetch the PR head.
 
 ```bash
 git clone https://github.com/deepch/RTSPtoWeb
 cd RTSPtoWeb
-git fetch origin pull/645/head
+git fetch origin refactor
 git switch --detach FETCH_HEAD
-CGO_ENABLED=0 go build -o rtsptoweb .
+CGO_ENABLED=0 go build -o rtsptoweb ./cmd/rtsptoweb
 ./rtsptoweb -help
 ```
 
-Use Go 1.26.10 or newer. The module suggests 1.27.5. The binary includes the web assets. Follow the [quick start](../README.md#quick-start) to create a private configuration outside the checkout. The repository sample references an external source. Pass your own file explicitly.
+Use Go 1.26.10 or newer. The module suggests 1.27.5. The binary includes the web assets. Follow the [quick start](../README.md#quick-start) to create a private configuration outside the checkout. The shipped container configuration starts with no cameras and listens on :8083. Pass your own file explicitly.
 
 ```bash
 ./rtsptoweb -config ../camera-config/config.json
 ```
+
+## Command line
+
+Run `make build` for a versioned binary in bin/. Plain go builds report dev. Use `--help`, `--version` or `--check -c FILE` without starting listeners. The check validates JSON and configuration constraints without contacting sources. It does not test camera reachability, certificates or write permissions. Invalid arguments and invalid configuration return a nonzero exit code. The default path is config.json in the current directory. UI and API changes are written back to that file.
+
+```bash
+make check CONFIG=../camera-config/config.json
+bin/rtsptoweb --version
+make run CONFIG=../camera-config/config.json
+```
+
+The old `-config FILE` and `-debug=false` spellings still work. Build scripts that used the module root must target `./cmd/rtsptoweb`. Use `make vet`, `make test` and `make parity` for verification.
 
 ## First run without a camera
 
@@ -78,6 +90,8 @@ Select a tile in Live, then a camera. On a phone, tap the name and search. Choos
 Embed a single player with `?embed=1` as in the [README](../README.md#api). Use HTTPS on both sides of a secure page. The parent must allow autoplay and fullscreen. The All page opens four players and consumes additional bandwidth.
 
 ## Docker
+
+Run `docker compose up --build -d` and open <http://127.0.0.1:8083/>. Compose publishes HTTP to loopback and keeps configuration, recordings and the certificate cache in named volumes. Use `docker compose down` to stop without removing data. Do not mount a private configuration inside the Docker build context. Build from a clean checkout. Use a separate config directory for credentials.
 
 Stop the native process before reusing its ports. The [Linux command](../README.md#quick-start) uses host networking. With [#635](https://github.com/deepch/RTSPtoWeb/pull/635) the container runs as UID and GID 65532. Give that identity access to a dedicated copy of the config directory and existing recording and certificate volumes. Check ownership before switching. Atomic saves need directory write permission. Mount the directory rather than an individual file.
 

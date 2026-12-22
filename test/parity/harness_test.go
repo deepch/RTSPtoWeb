@@ -52,7 +52,11 @@ func runMain(m *testing.M) int {
 	binPath = os.Getenv("PARITY_BIN")
 	if binPath == "" {
 		binPath = filepath.Join(tmpRoot, "rtsp-to-web")
-		cmd := exec.Command("go", "build", "-o", binPath, ".")
+		pkg := "./cmd/rtsptoweb"
+		if _, err := os.Stat(filepath.Join(repoRoot, pkg)); os.IsNotExist(err) {
+			pkg = "." // Older master checkouts.
+		}
+		cmd := exec.Command("go", "build", "-o", binPath, pkg)
 		cmd.Dir = repoRoot
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 		if err := cmd.Run(); err != nil {
