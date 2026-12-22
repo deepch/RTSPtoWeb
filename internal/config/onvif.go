@@ -27,3 +27,6 @@ func validONVIFHost(h string) bool {
 	}
 	return !strings.ContainsAny(h, "/?#@\\")
 }
+
+// HasPoster reports whether the UI can request an ONVIF still for this channel.
+func (c Channel) HasPoster() bool { return c.ONVIF != nil && c.ONVIF.Host != "" }
