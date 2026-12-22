@@ -19,8 +19,9 @@ const { chromium } = require('playwright'),
       p.on('websocket', () => opens++);
       await p.goto(host + '/ui/multiview?demo=live');
 
-      await p.waitForSelector('.tile[data-state=live]');
       await p.waitForFunction(() => document.querySelectorAll('.tile[data-state=live]').length === 6);
+      await p.click('#edit-toggle');
+      await p.click('#layout-toggle');
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
       const tile = (i) => p.locator('.tile[data-index="' + i + '"]');
       const drag = async (a, b) => {
@@ -76,6 +77,7 @@ const { chromium } = require('playwright'),
       const raw = await p.evaluate(() => localStorage.getItem('cameraLayouts'));
       assert(!/rtsp:|password|token|credential/i.test(raw));
       await p.reload();
+      await p.click('#layout-toggle');
       assert.equal(await fit(6), 'fill');
       await p.click('[data-layout="4"]');
       await p.click('[data-layout="16"]');

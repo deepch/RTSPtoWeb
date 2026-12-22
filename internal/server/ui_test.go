@@ -41,7 +41,7 @@ func TestUIAccess(t *testing.T) {
 func TestCameraPages(t *testing.T) {
 	e := newEnv(t, `{"server":{"http_demo":true},"streams":{"cam":{"name":"Lobby","channels":{"0":{"url":"rtsp://camera/live","on_demand":true}}}}}`)
 	for path, want := range map[string]string{
-		"/": "Manage Lobby", "/ui/stream/add": "rtmp://host/app/stream", "/ui/multiview": "1 column",
+		"/": "data-replace", "/ui/stream/list": "Manage Lobby", "/ui/stream/add": "rtmp://host/app/stream", "/ui/multiview": "1 column",
 		"/ui/player/all/cam/0": "LL-HLS", "/ui/player/mse/cam/0": "data-badge-text",
 	} {
 		got := e.do("GET", path, "")
@@ -54,7 +54,7 @@ func TestCameraPages(t *testing.T) {
 func TestLowLatencyPlayer(t *testing.T) {
 	e := newEnv(t, `{"server":{"http_demo":true},"streams":{"cam":{"channels":{"0":{"url":"rtsp://camera/live","on_demand":true}}}}}`)
 	const path = "/ui/player/hlsll/cam/0"
-	for _, entry := range []string{"/", "/ui/player/hls/cam/0", path} {
+	for _, entry := range []string{"/ui/stream/list", "/ui/player/hls/cam/0", path} {
 		got := e.do("GET", entry, "")
 		if got.code != 200 || !strings.Contains(got.body, `href="`+path+`"`) {
 			t.Errorf("missing LL-HLS link on %s", entry)
