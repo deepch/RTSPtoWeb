@@ -1,0 +1,113 @@
+# RTSPtoWeb guide
+
+[Overview](../README.md) · [Architecture](architecture.md) · [API](api.md) · [Server Settings](server-settings.md)
+
+## Install
+
+This guide follows the [viewer changes](https://github.com/deepch/RTSPtoWeb/pull/645), not an image tagged latest. To reproduce the viewer snapshot before integration, fetch the PR head.
+
+```bash
+git clone https://github.com/deepch/RTSPtoWeb
+cd RTSPtoWeb
+git fetch origin pull/645/head
+git switch --detach FETCH_HEAD
+CGO_ENABLED=0 go build -o rtsptoweb .
+./rtsptoweb -help
+```
+
+Use Go 1.26.10 or newer. The module suggests 1.27.5. The binary includes the web assets. Follow the [quick start](../README.md#quick-start) to create a private configuration outside the checkout. The repository sample references an external source. Pass your own file explicitly.
+
+```bash
+./rtsptoweb -config ../camera-config/config.json
+```
+
+## First run without a camera
+
+Start with the empty configuration. Visit <http://127.0.0.1:8083/>. If you have FFmpeg with libx264 and MediaMTX, create a local moving source. These tools are only for generating test footage. Save this as media.yml in a temporary directory.
+
+```yaml
+rtspAddress: 127.0.0.1:19554
+protocols: [tcp]
+rtmp: false
+hls: false
+webrtc: false
+srt: false
+paths:
+  demo:
+```
+
+Run each process in a separate terminal. This recipe targets MediaMTX 1.9.3.
+
+```bash
+mediamtx media.yml
+```
+
+```bash
+ffmpeg -re -f lavfi -i testsrc2=size=960x540:rate=20 -an \
+  -c:v libx264 -preset ultrafast -tune zerolatency -g 20 \
+  -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:19554/demo
+```
+
+Add that RTSP URL in **Add camera**, or use the [API example](api.md#first-stream) to assign ID `gate`. Stop the publisher after testing.
+
+## Sources
+
+Each stream is a named camera with a map of string channel IDs. Use channel `0` for the main picture and another for a lower bitrate. The server forwards compressed tracks. It does not create a lower resolution.
+
+| Source | Setup |
+|---|---|
+| RTSP, RTSPS | Use the camera's media path. TCP is the default. Try `udp` on a controlled LAN. Keep certificate verification enabled. |
+| RTMP, RTMPS | Supply an existing URL such as `rtmp://host/app/stream`. The server reads it as a client. It does not accept incoming publishes. |
+| SRT, DVRIP | Configure the source URL in the file. See [dialer selection](../internal/source/dial.go). |
+| ONVIF | With [#638](https://github.com/deepch/RTSPtoWeb/pull/638), use Find cameras on an authorized network or enter the device address. Load profiles, choose one and check its RTSP URL. Discovery needs multicast reachability. |
+| Outbound RTMP | With [#639](https://github.com/deepch/RTSPtoWeb/pull/639), save the channel first. Open RTMP push in Edit camera and add a trusted destination. Treat its stream key as a password. |
+
+Under Advanced, `retry_seconds` controls the reconnect delay and `packet_timeout_seconds` controls source silence. `max_viewers` caps viewers. Zero inherits defaults. Top-level `channel_defaults` fills empty names and URLs and zero numeric values. Boolean defaults such as `udp` and `on_demand` combine with the channel using logical OR. Set `audio` to true for audio. Avoid enabling `debug` on real credentials.
+
+## Viewing
+
+Select a tile in Live, then a camera. On a phone, tap the name and search. Choose Fit for the entire picture, Cover to crop or Stretch to fill. In Edit grid, move and resize with the handles. Save a named view locally. Layouts live in browser storage, separately from camera configuration.
+
+| Player | When to use it |
+|---|---|
+| MSE | Live fMP4 through a WebSocket. Allow Upgrade through the proxy. |
+| WebRTC | Interactive monitoring. Signalling uses HTTP, media needs an ICE path. |
+| HLS | HTTP playlists with segmented video. Expect a startup buffer. |
+| LL-HLS | Parts and blocking playlist reloads. Avoid proxy buffering and caching live playlists. |
+
+Embed a single player with `?embed=1` as in the [README](../README.md#api). Use HTTPS on both sides of a secure page. The parent must allow autoplay and fullscreen. The All page opens four players and consumes additional bandwidth.
+
+## Docker
+
+Stop the native process before reusing its ports. The [Linux command](../README.md#quick-start) uses host networking. With [#635](https://github.com/deepch/RTSPtoWeb/pull/635) the container runs as UID and GID 65532. Give that identity access to a dedicated copy of the config directory and existing recording and certificate volumes. Check ownership before switching. Atomic saves need directory write permission. Mount the directory rather than an individual file.
+
+For a bridge network set `http_port` to `:8083` inside the container. Publish only to localhost for local HTTP tests. A loopback camera inside a container refers to that container. Use a reachable camera address.
+
+```bash
+docker run --rm -p 127.0.0.1:8083:8083 \
+  -v "$PWD/../camera-config:/config" \
+  -v camera-recordings:/app/save -v camera-cache:/cache rtsptoweb:local
+```
+
+## Network and access
+
+Set both `http_login` and `http_password` for management, and `http_auth: true` to cover pages too. Set `http_demo: false` for an API-only deployment. Protect media separately through `token.enable` and `token.backend` or an authenticated reverse proxy. Restrict access to trusted administrators, including the ability to configure network destinations. Keep config files and backups private.
+
+Terminate HTTPS at your proxy or configure `https`, `https_port`, `https_cert` and `https_key`. For automatic certificates configure `https_auto_tls` and `https_auto_tls_name` and preserve the cache. Restrict plain HTTP separately. Preserve Host and WebSocket upgrade headers. Settings writes check the actual request origin and TLS state, so use matching HTTPS upstream for HTTPS administration.
+
+For WebRTC behind NAT, choose a fixed `webrtc_port` such as 8443, publish both `-p 8443:8443/udp` and `-p 8443:8443/tcp` and set `ice_candidates` to the reachable public IP. Alternatively forward the configured UDP range. The fixed port listens on all interfaces. See [ICE behavior](server-settings.md#ice-behavior) for STUN, TURN credentials and browser limits. Restart after changing settings.
+
+## Migration from master
+
+1. Back up the entire configuration, recordings and certificate cache. Test a copy on different ports. Keep the old binary for rollback.
+2. Keep stream IDs, channels and `-config`. Replace server `debug` and `http_debug` with `log_level`. Remove `http_dir` and `rtsp_port`. The UI is embedded and the RTSP output server is retired. Move any consumers of that output to the source or a separate relay.
+3. Review `channel_defaults` explicitly. Legacy `server.defaults` had no effect. Retired keys are discarded on save. The old `-debug` flag only warns.
+4. Check [API changes](api.md#compatibility), browser codecs, password masking, write permissions, ICE and any token callback. Compare the same camera in each player before moving traffic. Restore the original file with the old binary if rolling back.
+
+## Troubleshooting
+
+- Empty catalog: verify the path passed to `-config` and the selected server.
+- Connecting: test the URL from the server network, check the camera keyframe interval, then inspect channel info and the connection log.
+- MSE works but WebRTC fails: check ICE candidates and UDP/TCP reachability. A reverse proxy alone does not carry WebRTC media.
+- Video without audio: check `audio`, browser mute policy and codec support. Try H.264 with a browser-compatible audio track.
+- Read-only settings: configure Basic credentials, check directory permissions and origin, then restart manually after saving.
