@@ -742,3 +742,30 @@ func TestEndHLS(t *testing.T) {
 		t.Fatal("playlist moved")
 	}
 }
+
+// A cold LL-HLS request can overlap channel replacement. It may observe a
+// stopped channel but must never read a mutable map or invoke a nil muxer.
+func TestLLHLSPlaylistDuringReload(t *testing.T) {
+	e := newHLSEnv(t, hlsCams)
+	const path = "/stream/lazy/channel/0/hlsll/live/index.m3u8"
+	results := make(chan int, 8)
+	for range 8 {
+		go func() { results <- e.do("GET", path, "").code }()
+	}
+	started := e.srv.hls.ll
+	waitFor(t, "LL-HLS session startup", func() bool { return started.count() > 0 })
+	if got := e.do("GET", "/stream/lazy/channel/0/reload", ""); got.code != 200 {
+		t.Fatal(got)
+	}
+	for range 8 {
+		switch code := <-results; code {
+		case http.StatusOK, http.StatusServiceUnavailable:
+		default:
+			t.Fatalf("unexpected playlist response %d", code)
+		}
+	}
+	got := e.do("GET", path, "")
+	if got.code != 200 || !strings.Contains(got.body, "#EXTINF:") {
+		t.Fatalf("no playlist after reload: %d", got.code)
+	}
+}

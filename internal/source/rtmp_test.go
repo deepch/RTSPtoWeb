@@ -183,3 +183,20 @@ func waitListen(t *testing.T, addr string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestRTMPPacketWithoutTrack(t *testing.T) {
+	var s rtmpSession
+	if s.mapTrack(&av.Packet{Idx: 0}) {
+		t.Fatal("packet without metadata accepted")
+	}
+	s.remap = []int{-1, 0}
+	for _, idx := range []int8{-1, 0, 2, 127} {
+		if s.mapTrack(&av.Packet{Idx: idx}) {
+			t.Fatal("unexpected track", idx)
+		}
+	}
+	pkt := av.Packet{Idx: 1}
+	if !s.mapTrack(&pkt) || pkt.Idx != 0 {
+		t.Fatal("dropped valid video after invalid packet")
+	}
+}
