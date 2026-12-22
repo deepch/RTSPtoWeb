@@ -14,6 +14,11 @@
     * [Get stream channel info](#get-stream-channel-info)
     * [Get stream channel codec](#get-stream-channel-codec)
     * [Delete a stream channel](#delete-a-stream-channel)
+  * [RTMP push](#rtmp-push)
+    * [List push targets](#list-push-targets)
+    * [Add a push target](#add-a-push-target)
+    * [Update a push target](#update-a-push-target)
+    * [Delete a push target](#delete-a-push-target)
   * [Video endpoints](#video-endpoints)
     * [HLS](#hls)
     * [HLS-LL](#hls-ll)
@@ -404,6 +409,92 @@ curl http://demo:demo@127.0.0.1:8083/stream/{STREAM_ID}/channel/{CHANNEL_ID}/del
     "payload": "success"
 }
 ```
+
+## RTMP push
+
+A channel can be published to RTMP servers such as YouTube Live or Twitch.
+The targets are stored per channel in `config.json`:
+
+```json
+"channels": {
+    "0": {
+        "url": "rtsp://user:password@192.168.1.10/stream1",
+        "push": [
+            {"url": "rtmp://a.rtmp.youtube.com/live2/YOUR-STREAM-KEY", "audio": "auto"},
+            {"url": "rtmp://live.twitch.tv/app/YOUR-STREAM-KEY", "audio": "none"}
+        ]
+    }
+}
+```
+
+`url` is `rtmp://` or `rtmps://` with the stream key as the last path element.
+`audio` is `auto` (default: the camera's AAC, or a silent AAC track when the
+camera has none, since YouTube needs audio), `camera` (the camera's AAC or no
+audio), `silent` or `none`. A pushed channel stays connected to the camera
+even with `on_demand`. Every target reconnects by itself after errors.
+
+The stream key is masked as `***` in every API answer, like camera passwords:
+`rtmp://a.rtmp.youtube.com/live2/***`. Sending such a URL back unchanged keeps
+the stored key; a masked key for any other address is refused with 400.
+Channel and stream `edit` keep the stored targets when the body has no `push`
+key; `"push": []` removes them.
+
+Changing targets through these endpoints restarts only the targets that
+changed; the camera and its viewers stay connected. The endpoints need Basic
+Auth when it is configured, and a POST needs `Content-Type: application/json`.
+
+### List push targets
+
+`GET /stream/{STREAM_ID}/channel/{CHANNEL_ID}/push`
+
+```json
+{
+    "status": 1,
+    "payload": [
+        {
+            "index": 0,
+            "url": "rtmp://a.rtmp.youtube.com/live2/***",
+            "audio": "auto",
+            "status": {
+                "state": "live",
+                "since": "2026-12-14T17:43:26.999818+03:00",
+                "video": "H.264 1920×1080",
+                "audio": "silent AAC",
+                "bytes": 23514040,
+                "bitrate": 2601248,
+                "sessions": 1
+            }
+        }
+    ]
+}
+```
+
+`status.state` is `connecting`, `live` or `error` (retrying; `error` holds
+the last error). `video` and `audio` describe what is sent, `bytes` and
+`bitrate` (bit/s) the current connection, `sessions` the connections made.
+
+### Add a push target
+
+`POST /stream/{STREAM_ID}/channel/{CHANNEL_ID}/push/add`
+
+```bash
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"url": "rtmp://a.rtmp.youtube.com/live2/YOUR-STREAM-KEY", "audio": "auto"}' \
+  http://127.0.0.1:8083/stream/{STREAM_ID}/channel/{CHANNEL_ID}/push/add
+```
+
+### Update a push target
+
+`POST /stream/{STREAM_ID}/channel/{CHANNEL_ID}/push/{INDEX}/edit` with the
+same body. `{"url": "rtmp://a.rtmp.youtube.com/live2/***", "audio": "none"}`
+changes the audio and keeps the key.
+
+### Delete a push target
+
+`GET`, `POST` or `DELETE /stream/{STREAM_ID}/channel/{CHANNEL_ID}/push/{INDEX}/delete`
+
+The changes answer `{"status": 1, "payload": "success"}`; an unknown index is
+404 `push target not found`, an invalid target 400.
 
 ## Video endpoints
 

@@ -32,6 +32,11 @@ type channelJSON struct {
 	Audio              bool   `json:"audio,omitempty"`
 	UDP                bool   `json:"udp,omitempty"`
 	MaxViewers         int    `json:"max_viewers,omitempty"`
+	// Push is the RTMP push targets, stream keys masked (api_push.go).
+	Push []config.Push `json:"push,omitempty"`
+
+	// ONVIF is the camera's onvif section, password masked (stage 10).
+	ONVIF *onvifJSON `json:"onvif,omitempty"`
 
 	*channelInfo
 }
@@ -58,7 +63,9 @@ func (s *Server) channelOut(streamID, id string, cfg config.Channel, info bool) 
 		Audio:              !cfg.DisableAudio,
 		UDP:                cfg.UDP,
 		MaxViewers:         cfg.MaxViewers,
+		Push:               maskPushes(cfg.Push),
 	}
+	out.ONVIF = onvifOut(cfg.ONVIF)
 	c, err := s.reg.Channel(streamID, id)
 	if err != nil {
 		return out
@@ -140,11 +147,17 @@ func (s *Server) streamEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		for n, ch := range st.Channels {
 			if o, ok := old.Channels[n]; ok {
+				if err := keepONVIF(&ch, o); err != nil {
+					return badRequest{fmt.Errorf("channel %q: %w", n, err)}
+				}
 				url, err := keepPassword(ch.URL, o.URL)
 				if err != nil {
 					return badRequest{fmt.Errorf("channel %q: %w", n, err)}
 				}
 				ch.URL = url
+				if ch.Push, err = keepPushes(ch.Push, o.Push); err != nil {
+					return badRequest{fmt.Errorf("channel %q: %w", n, err)}
+				}
 				st.Channels[n] = ch
 			}
 		}

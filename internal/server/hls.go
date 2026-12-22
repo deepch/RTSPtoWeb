@@ -521,6 +521,8 @@ func (s *session) feed(ctx context.Context) error {
 	if now != nil {
 		codecs = now
 	}
+	// The vdk HLS muxer indexes tracks with int8.
+	codecs = limitChannelTracks(s.ch, codecs)
 	m, err := hls.NewMuxer(codecs, s.opts)
 	if err != nil {
 		s.fail(err)
@@ -550,10 +552,13 @@ func (s *session) feed(ctx context.Context) error {
 		case pkt := <-v.Packets():
 			silence.Reset(s.silent)
 			if now, g := v.Codecs(); g != gen && now != nil {
-				if !sameCodecs(codecs, now) {
+				if !sameCodecs(codecs, limitTracks(now)) {
 					return ErrCodecsChanged
 				}
 				gen = g
+			}
+			if !counted(pkt) {
+				continue
 			}
 			if err := m.WritePacket(pkt); err != nil {
 				return err

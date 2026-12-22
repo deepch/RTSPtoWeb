@@ -28,6 +28,7 @@ type Channel struct {
 	codecs    []av.CodecData // of the connected source, nil when it is not
 	lastErr   error
 	lastErrAt time.Time
+	pushed    chan struct{} // closed when cfg.Push changes, see Push
 }
 
 // Status is what is known about a channel without waking an on-demand
@@ -48,7 +49,8 @@ type Status struct {
 
 func newChannel(parent context.Context, opts Options, stream, id string, cfg config.Channel) *Channel {
 	ctx, cancel := context.WithCancel(parent)
-	c := &Channel{stream: stream, id: id, cfg: cfg, ctx: ctx, cancel: cancel}
+	cfg.Push = slices.Clone(cfg.Push)
+	c := &Channel{stream: stream, id: id, cfg: cfg, ctx: ctx, cancel: cancel, pushed: make(chan struct{})}
 	ro := opts.Relay
 	if cfg.RetrySeconds > 0 {
 		ro.RetryDelay = time.Duration(cfg.RetrySeconds) * time.Second
@@ -98,7 +100,30 @@ func (c *Channel) Stream() string { return c.stream }
 func (c *Channel) ID() string { return c.id }
 
 // Config returns the channel settings with channel_defaults applied.
-func (c *Channel) Config() config.Channel { return c.cfg }
+func (c *Channel) Config() config.Channel {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cfg := c.cfg
+	cfg.Push = slices.Clone(cfg.Push)
+	return cfg
+}
+
+// Push returns the RTMP push targets and a channel that is closed when
+// they change (Registry.SetPush). They change without a restart of the
+// source, so viewers stay connected.
+func (c *Channel) Push() ([]config.Push, <-chan struct{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.cfg.Push), c.pushed
+}
+
+func (c *Channel) setPush(push []config.Push) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cfg.Push = slices.Clone(push)
+	close(c.pushed)
+	c.pushed = make(chan struct{})
+}
 
 // Done is closed when the channel stops: it was deleted, edited or the
 // registry shut down. Viewer.Packets is never closed, so a viewer selects
