@@ -4,6 +4,7 @@ package parity
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/gobwas/ws"
 )
 
 // tokenBackend is the external authorization service: it records every
@@ -163,6 +166,10 @@ func item06Token(t *testing.T) {
 		"mse": func(token string) result {
 			c, err := dialMSE(t, s.Base, "/stream/live/channel/0/mse?token="+url.QueryEscape(token), true)
 			if err != nil {
+				var status ws.StatusError
+				if errors.As(err, &status) {
+					return result{code: int(status)}
+				}
 				return result{code: -1, body: []byte(err.Error())}
 			}
 			defer c.Close()
@@ -202,8 +209,13 @@ func item06Token(t *testing.T) {
 				t.Errorf("bad token served on %s (Table 2)", p.Name)
 			}
 			if p.Name == "mse" {
-				if b.close != tokenDenyMSEClose {
-					t.Errorf("MSE denial close code %d, want %d (Table 2)", b.close, tokenDenyMSEClose)
+				// Master drops TCP. Refactor authenticates before the upgrade.
+				if !isMaster() {
+					if b.code != http.StatusForbidden {
+						t.Errorf("MSE bad token handshake HTTP %d, want 403: %s", b.code, b.body)
+					}
+				} else if b.close != 0 || b.code != 0 {
+					t.Errorf("expected TCP close after upgrade, got HTTP %d close %d", b.code, b.close)
 				}
 			} else {
 				if !tokenDenyHTTP.has(b.code) {

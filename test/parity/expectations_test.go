@@ -161,10 +161,6 @@ func tokenChecked(p tokenPath) bool { return pick(p.MasterChecks, true) }
 // Master answers 200 with an empty body; refactor 401/403 with the envelope.
 var tokenDenyHTTP = pick(codes{200}, codes{401, 403})
 
-// tokenDenyMSEClose: master drops the TCP connection without a close frame
-// (closeCode 0 here); refactor closes with 1008 policy violation.
-var tokenDenyMSEClose = pick(0, 1008)
-
 // ---------------------------------------------------------------------------
 // Table 3. JSON encoding (plan 1.4 / 1.5: no HTML escaping, #367 #473).
 // ---------------------------------------------------------------------------
