@@ -142,6 +142,13 @@ func (s *Server) routes() {
 	s.api("GET /stream/{uuid}/channel/{channel}/reload", s.sameSite(s.channelReload))
 	s.api("GET /stream/{uuid}/channel/{channel}/info", s.channelInfo)
 
+	// Browsers hide the HTTP status of a failed WebSocket or native media request.
+	for kind, proto := range map[string]string{"mse": ProtoMSE, "hls": ProtoHLS, "hlsll": ProtoHLS, "webrtc": ProtoWebRTC} {
+		s.video("HEAD /stream/{uuid}/channel/{channel}/access/"+kind, proto, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusNoContent)
+		})
+	}
 	s.video("POST /stream/{uuid}/channel/{channel}/webrtc", ProtoWebRTC, s.streamWebRTC)
 	s.video("GET /stream/{uuid}/channel/{channel}/save/mp4/fragment/{duration}", ProtoSave, s.saveMP4)
 	s.hlsRoutes()
