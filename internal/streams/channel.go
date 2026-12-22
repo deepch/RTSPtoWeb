@@ -25,6 +25,8 @@ type Channel struct {
 	hub    *relay.Hub
 	relay  *relay.Stream
 
+	startup sync.RWMutex
+
 	mu        sync.Mutex
 	codecs    []av.CodecData // of the connected source, nil when it is not
 	lastErr   error
@@ -135,9 +137,20 @@ func (c *Channel) setPush(push []config.Push) {
 // on Done as well.
 func (c *Channel) Done() <-chan struct{} { return c.ctx.Done() }
 
+// wait drains calls that passed the cancellation check and may still start
+// the first relay worker. After Done, new callers never enter the relay.
+func (c *Channel) wait() {
+	<-c.Done()
+	c.startup.Lock()
+	c.startup.Unlock()
+	c.hub.Wait()
+}
+
 // Codecs starts an on-demand source if needed and waits for its codecs
 // (relay.Stream.Codecs). It fails with ErrStopped once the channel stopped.
 func (c *Channel) Codecs(ctx context.Context) ([]av.CodecData, error) {
+	c.startup.RLock()
+	defer c.startup.RUnlock()
 	if c.ctx.Err() != nil {
 		return nil, ErrStopped
 	}
@@ -155,6 +168,8 @@ func (c *Channel) Codecs(ctx context.Context) ([]av.CodecData, error) {
 // Subscribe adds a viewer (relay.Stream.Subscribe). The caller reads
 // Packets until Done is closed and then calls Close.
 func (c *Channel) Subscribe() (*relay.Viewer, error) {
+	c.startup.RLock()
+	defer c.startup.RUnlock()
 	if c.ctx.Err() != nil {
 		return nil, ErrStopped
 	}

@@ -494,3 +494,35 @@ func TestChannelSnapshotIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestOnDemandShutdownDuringFirstViewer(t *testing.T) {
+	d := newFakeDial(t)
+	for range 200 {
+		ctx, cancel := context.WithCancel(context.Background())
+		r := New(ctx, Options{Relay: relay.Options{Dial: d.dial}})
+		r.AddStream("a", config.Stream{Channels: map[string]config.Channel{"0": {URL: "rtsp://od", OnDemand: true}}})
+		c := mustChannel(t, r, "a", "0")
+		start := make(chan struct{})
+		var callers sync.WaitGroup
+		callers.Add(2)
+		go func() {
+			defer callers.Done()
+			<-start
+			_, _ = c.Codecs(context.Background())
+		}()
+		go func() {
+			defer callers.Done()
+			<-start
+			if v, err := c.Subscribe(); err == nil {
+				v.Close()
+			}
+		}()
+		close(start)
+		cancel()
+		r.Wait()
+		callers.Wait()
+		if _, err := c.Subscribe(); !errors.Is(err, ErrStopped) {
+			t.Fatalf("subscribe after shutdown: %v", err)
+		}
+	}
+}
