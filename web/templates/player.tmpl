@@ -2,6 +2,7 @@
 {{ $label := "MSE" }}
 {{ $kind := "mse" }}
 {{ if eq .page "play_hls" }}{{ $label = "HLS" }}{{ $kind = "hls" }}{{ end }}
+{{ if eq .page "play_hlsll" }}{{ $label = "LL-HLS" }}{{ $kind = "hlsll" }}{{ end }}
 {{ if eq .page "play_webrtc" }}{{ $label = "WebRTC" }}{{ $kind = "webrtc" }}{{ end }}
 <div data-player>
   <div id="stage" data-stage data-kind="{{ $kind }}" data-state="connecting">
@@ -28,6 +29,7 @@
   <nav class="protocols playback-switch" aria-label="Playback mode" data-embed-hide>
     <a href="/ui/player/mse/{{ .uuid }}/{{ .channel }}" {{ if eq $kind "mse" }}aria-current="page"{{ end }}>MSE</a>
     <a href="/ui/player/hls/{{ .uuid }}/{{ .channel }}" {{ if eq $kind "hls" }}aria-current="page"{{ end }}>HLS</a>
+    <a href="/ui/player/hlsll/{{ .uuid }}/{{ .channel }}" {{ if eq $kind "hlsll" }}aria-current="page"{{ end }}>LL-HLS</a>
     <a href="/ui/player/webrtc/{{ .uuid }}/{{ .channel }}" {{ if eq $kind "webrtc" }}aria-current="page"{{ end }}>WebRTC</a>
     <a href="/ui/player/all/{{ .uuid }}/{{ .channel }}" title="Compare all modes including LL-HLS">All</a>
     <button type="button" data-expand aria-pressed="false">Expand</button>

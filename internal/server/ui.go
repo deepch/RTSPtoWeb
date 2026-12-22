@@ -59,6 +59,7 @@ func (s *Server) uiRoutes() {
 		"GET /pages/multiview/full":                 "fullscreenmulti",
 		"POST /pages/multiview/full":                "fullscreenmulti",
 		"GET /pages/player/hls/{uuid}/{channel}":    "play_hls",
+		"GET /pages/player/hlsll/{uuid}/{channel}":  "play_hlsll",
 		"GET /pages/player/mse/{uuid}/{channel}":    "play_mse",
 		"GET /pages/player/webrtc/{uuid}/{channel}": "play_webrtc",
 		"GET /pages/player/all/{uuid}/{channel}":    "play_all",
@@ -107,6 +108,9 @@ func (s *Server) uiRoutes() {
 				}
 			}
 			name := page
+			if page == "play_hlsll" {
+				name = "play_hls"
+			}
 			if page == "edit_stream" {
 				name = "add_stream"
 			}

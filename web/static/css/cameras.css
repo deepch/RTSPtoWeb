@@ -142,3 +142,28 @@ html[data-embed="1"] [data-player]:has([data-state=error]) .status { display:fle
   html:not([data-embed]) .watch:has(#stage) section > details { order:3; margin-top:0; }
   .watch:has(#stage) aside { margin:0 16px; }
 }
+
+[data-stage] { position:relative; }
+[data-stage][aria-busy=true]::after, #grid [aria-busy=true]::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  margin:auto;
+  width:40px;
+  height:40px;
+  pointer-events:none;
+  background:#0f172a55;
+  border:4px solid #ffffff66;
+  border-top-color:white;
+  border-radius:50%;
+  box-shadow:0 0 0 8px #0f172a55;
+  animation:camera-loading .85s linear infinite;
+}
+@keyframes camera-loading { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) {
+  [data-stage][aria-busy=true]::after, #grid [aria-busy=true]::after { animation:none; border-color:white; border-style:dotted; }
+}
+@media (max-width:420px) {
+  .protocols { font-size:13px; gap:2px; }
+  .protocols a { padding-inline:6px; white-space:nowrap; }
+}

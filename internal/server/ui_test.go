@@ -50,3 +50,17 @@ func TestCameraPages(t *testing.T) {
 		}
 	}
 }
+
+func TestLowLatencyPlayer(t *testing.T) {
+	e := newEnv(t, `{"server":{"http_demo":true},"streams":{"cam":{"channels":{"0":{"url":"rtsp://camera/live","on_demand":true}}}}}`)
+	const path = "/ui/player/hlsll/cam/0"
+	for _, entry := range []string{"/", "/ui/player/hls/cam/0", path} {
+		got := e.do("GET", entry, "")
+		if got.code != 200 || !strings.Contains(got.body, `href="`+path+`"`) {
+			t.Errorf("missing LL-HLS link on %s", entry)
+		}
+		if entry == path && !strings.Contains(got.body, `data-kind="hlsll"`) {
+			t.Error("wrong playback mode")
+		}
+	}
+}
