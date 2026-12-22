@@ -2,7 +2,7 @@ name: Create and publish Docker image
 
 on:
   release:
-    types: [created]
+    types: [published]
 
 env:
   REGISTRY: ghcr.io
