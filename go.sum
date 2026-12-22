@@ -4,6 +4,8 @@ github.com/coder/websocket v1.8.16 h1:3u7G2/C4IF5ncN2CgWFzJDxi6r2YcAkrH4iuhW9Ufw
 github.com/coder/websocket v1.8.16/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
 github.com/datarhei/gosrt v0.13.0 h1:iw/PQz5kI/ljm4eT0NJjPSe33F9hETJhVzpm4RFObRI=
 github.com/datarhei/gosrt v0.13.0/go.mod h1:E7utIa6Xr90Xi21VZ/haqro0aNjTO0YfeBiTAoSwfdA=
+github.com/deepch/onvif v0.3.1-0.20261209003057-f3212ff12130 h1:gBMivKvAnnXhxoleiiEb5aTBjroaqrTyrhxFrzv9rj0=
+github.com/deepch/onvif v0.3.1-0.20261209003057-f3212ff12130/go.mod h1:bkPfF/3kJiVlxDnRplC808rxQUaOYvISJk0fzvjaeYo=
 github.com/deepch/vdk v0.0.35 h1:AfkMLM5Pr7u7SjillIib3wcKMp/7AWIGQWsAxQzVLkU=
 github.com/deepch/vdk v0.0.35/go.mod h1:nElnuh4rttJCL06LuAD3rvwNd34GGiu9SMOqQ0klNMc=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=

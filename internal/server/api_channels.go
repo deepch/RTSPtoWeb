@@ -84,6 +84,9 @@ func (s *Server) channelEdit(w http.ResponseWriter, r *http.Request) {
 		if !found {
 			return errStreamNotFound
 		}
+		if err := keepONVIF(&ch, old); err != nil {
+			return badRequest{err}
+		}
 		url, err := keepPassword(ch.URL, old.URL)
 		if err != nil {
 			return badRequest{err}

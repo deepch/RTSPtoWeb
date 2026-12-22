@@ -207,6 +207,8 @@ type Channel struct {
 	DisableAudio bool
 	// InsecureTLS accepts any certificate for rtsps:// (self-signed cameras).
 	InsecureTLS bool
+	// ONVIF is the camera's ONVIF device, used for the poster. Optional.
+	ONVIF *ONVIF
 	// UDP asks the camera for RTP over UDP instead of TCP.
 	UDP bool
 	// MaxViewers limits the browsers watching at once; 0 is no limit.
@@ -305,6 +307,9 @@ func (c *Config) CheckChannel(streamID, id string, ch Channel) error {
 	var errs []error
 	if strings.TrimSpace(ch.URL) == "" {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q has no url", streamID, id))
+	}
+	if ch.ONVIF != nil && !validONVIFHost(ch.ONVIF.Host) {
+		errs = append(errs, fmt.Errorf("config: stream %q channel %q: onvif host must be a host[:port] or an http(s) URL without user information", streamID, id))
 	}
 	if ch.MaxViewers < 0 {
 		errs = append(errs, fmt.Errorf("config: stream %q channel %q: max_viewers must not be negative", streamID, id))

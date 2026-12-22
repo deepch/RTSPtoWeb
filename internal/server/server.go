@@ -44,6 +44,8 @@ type Options struct {
 	// BeforeMP4Trailer, when set, is called by a save/mp4 recording just
 	// before it writes the MP4 index. Tests use it to hold a recording.
 	BeforeMP4Trailer func()
+	// ONVIF configures discovery, profiles and posters (onvif.go).
+	ONVIF ONVIFOptions
 	// HLS configures HLS and LL-HLS (hls.go).
 	HLS HLSOptions
 }
@@ -64,6 +66,8 @@ type Server struct {
 	mu sync.Mutex
 
 	rec recordings // of save/mp4
+
+	onvif onvifState
 }
 
 // New builds the handler over the registry.
@@ -127,6 +131,7 @@ func (s *Server) routes() {
 	s.video("POST /stream/{uuid}/channel/{channel}/webrtc", ProtoWebRTC, s.streamWebRTC)
 	s.video("GET /stream/{uuid}/channel/{channel}/save/mp4/fragment/{duration}", ProtoSave, s.saveMP4)
 	s.hlsRoutes()
+	s.onvifRoutes()
 	s.mseRoutes()
 
 	// Anything else is an error in the envelope as well.
