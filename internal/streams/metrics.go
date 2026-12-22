@@ -1,11 +1,14 @@
 package streams
 
 import (
-	"github.com/deepch/vdk/av"
 	"time"
+
+	"github.com/deepch/vdk/av"
 )
 
+// Metrics describes source activity without opening another viewer.
 type Metrics struct {
+	DialMS     int64   `json:"dial_ms"`
 	FPS        float64 `json:"fps"`
 	Bits       int64   `json:"bps"`
 	Errors     int64   `json:"errors"`
@@ -58,8 +61,10 @@ func (c *Channel) observe(p *av.Packet) {
 func (s *trackedSource) Packets() <-chan *av.Packet {
 	s.once.Do(func() {
 		in := s.Source.Packets()
+		s.stopped = make(chan struct{})
 		s.out = make(chan *av.Packet)
 		go func() {
+			defer close(s.stopped)
 			defer close(s.out)
 			for {
 				select {

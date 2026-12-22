@@ -43,6 +43,8 @@ docker run --rm --network host --user "$(id -u):$(id -g)" \
 
 ## How it works
 
+[Dashboard](docs/dashboard.md) shows camera statistics without waking idle sources.
+
 One connection per active channel feeds multiple viewers. With `on_demand` the first viewer starts the source. Otherwise the server keeps it connected.
 
 ```mermaid

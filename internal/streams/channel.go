@@ -70,6 +70,7 @@ func newChannel(parent context.Context, opts Options, stream, id string, cfg con
 		}
 	}
 	ro.Dial = func(rc relay.Config) (relay.Source, error) {
+		begin := time.Now()
 		src, err := dial(rc)
 		if err != nil {
 			c.setError(err)
@@ -79,6 +80,7 @@ func newChannel(parent context.Context, opts Options, stream, id string, cfg con
 		if c.lastErr != nil {
 			c.meter.Reconnects++
 		}
+		c.meter.DialMS = time.Since(begin).Milliseconds()
 		c.meter.since = time.Now()
 		c.meter.start = c.meter.since
 		c.mu.Unlock()
@@ -236,10 +238,11 @@ func (c *Channel) setCodecs(codecs []av.CodecData) {
 // would start an on-demand source and keep it alive.
 type trackedSource struct {
 	relay.Source
-	once sync.Once
-	out  chan *av.Packet
-	done chan struct{}
-	ch   *Channel
+	once    sync.Once
+	stopped chan struct{}
+	out     chan *av.Packet
+	done    chan struct{}
+	ch      *Channel
 }
 
 func (s *trackedSource) Codecs() []av.CodecData {
@@ -257,8 +260,11 @@ func (s *trackedSource) Bitrate() int64 {
 }
 
 func (s *trackedSource) Close() {
-	s.ch.mu.Lock()
 	close(s.done)
+	if s.stopped != nil {
+		<-s.stopped
+	}
+	s.ch.mu.Lock()
 	m := s.ch.meter
 	s.ch.meter = meter{Metrics: Metrics{Errors: m.Errors, Reconnects: m.Reconnects}}
 	s.ch.codecs = nil

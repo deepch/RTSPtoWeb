@@ -43,6 +43,8 @@ docker run --rm --network host --user "$(id -u):$(id -g)" \
 
 ## 工作原理
 
+[仪表板](docs/dashboard.md)显示摄像机统计信息，不会启动空闲视频源。
+
 每个活动通道只建立一个上游连接，供多个观众共享。启用 `on_demand` 后，首位观众触发连接，否则服务器持续连接。
 
 ```mermaid

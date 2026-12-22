@@ -43,6 +43,8 @@ docker run --rm --network host --user "$(id -u):$(id -g)" \
 
 ## Funcionamiento
 
+[El panel](docs/dashboard.md) muestra estadísticas sin activar cámaras inactivas.
+
 Cada canal activo comparte una conexión de origen entre varios espectadores. Con `on_demand`, el primero inicia la conexión. De lo contrario el servidor la mantiene abierta.
 
 ```mermaid

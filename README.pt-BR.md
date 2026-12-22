@@ -43,6 +43,8 @@ docker run --rm --network host --user "$(id -u):$(id -g)" \
 
 ## Como funciona
 
+[O painel](docs/dashboard.md) mostra estatísticas sem ativar câmeras ociosas.
+
 Cada canal ativo compartilha uma conexão de origem entre os espectadores. Com `on_demand`, o primeiro espectador inicia a conexão. Caso contrário, o servidor a mantém aberta.
 
 ```mermaid
