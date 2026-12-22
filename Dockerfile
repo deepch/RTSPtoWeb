@@ -37,12 +37,12 @@ RUN if [ "$TARGETARCH" = arm ]; then export GOARM="${TARGETVARIANT#v}"; fi; \
 # into the final image on both bases: /cache, /config with the default
 # config.json (Save writes a temporary file next to it and renames it), and
 # /app/save.
-COPY config.json /writable/config/config.json
+COPY config.json /writable/root/config/config.json
 RUN mkdir -p /writable/cache /writable/save \
     && chown -R 65532:65532 /writable \
     && chmod 755 /writable/cache /writable/save \
-    && chmod 700 /writable/config \
-    && chmod 600 /writable/config/config.json
+    && chmod 700 /writable/root/config \
+    && chmod 600 /writable/root/config/config.json
 # Root file system of the scratch image for platforms without distroless.
 RUN test -d /usr/share/zoneinfo || { apt-get update && apt-get install -y --no-install-recommends tzdata; } \
     && mkdir -p /rootfs/etc/ssl/certs /rootfs/usr/share /rootfs/tmp /rootfs/home/nonroot /rootfs/root \
@@ -72,10 +72,9 @@ FROM base-${TARGETARCH}${TARGETVARIANT}
 # and WORKDIR would create /app owned by that user; COPY creates it as root's.
 COPY --from=build /rtsptoweb /app/rtsptoweb
 WORKDIR /app
-# One COPY per directory: BuildKit gives the destination directory itself
-# the --chown ownership, so copying into / or /app would hand them to 65532.
-# /, /app and the binary stay root's.
-COPY --from=build --chown=65532:65532 /writable/config /config
+# Copy config as a child so BuildKit preserves its 0700 mode. The
+# destination itself would otherwise be created with mode 0755.
+COPY --from=build /writable/root/ /
 # MP4 recordings are written to save/ under the working directory.
 COPY --from=build --chown=65532:65532 /writable/save /app/save
 VOLUME /app/save
