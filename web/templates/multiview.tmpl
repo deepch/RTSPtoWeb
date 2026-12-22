@@ -1,30 +1,6 @@
 {{ template "head.tmpl" . }}
-<main class="mx-auto max-w-[96rem] px-4 py-6 sm:px-6">
-  <div class="mb-4 flex flex-wrap items-center gap-3">
-    <h1 class="text-lg font-semibold tracking-tight">Multiview</h1>
-    <label class="flex items-center gap-2 text-sm text-slate-500">
-      Grid
-      <select id="grid-size" class="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-4 focus:ring-blue-500/15">
-        <option value="stack">1 column</option>
-        <option value="4">2 × 2</option>
-        <option value="6">3 × 2</option>
-      </select>
-    </label>
-    <label class="flex items-center gap-2 text-sm text-slate-500">
-      Player
-      <select id="player-type" class="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-4 focus:ring-blue-500/15">
-        <option value="mse">MSE</option>
-        <option value="hls">HLS</option>
-        <option value="hlsll">LL-HLS</option>
-        <option value="webrtc">WebRTC</option>
-      </select>
-    </label>
-    <button type="button" id="grid-fullscreen" class="h-10 rounded-lg bg-white px-4 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50">Fullscreen</button>
-    <a href="/ui/multiview/full?controls" class="text-sm text-slate-500 hover:text-slate-900">Open wall</a>
-  </div>
-  <div class="wall">
-    <div id="grid" class="grid h-[70vh] gap-1" data-default-grid="4"></div>
-  </div>
-  {{ template "catalog.tmpl" . }}
+<main class="wall-page">
+  {{ template "wall.tmpl" . }}
 </main>
+<script src="/static/js/wall.js"></script>
 {{ template "foot.tmpl" . }}

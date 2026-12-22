@@ -1,0 +1,86 @@
+<div class="wall-header">
+  <h1>Multiview</h1>
+  <select id="layouts" aria-label="Saved layouts"><option value="">Saved layouts</option></select>
+  <button id="save-layout" class="primary">Save layout</button>
+  {{ if eq .page "multiview" }}<a href="/ui/multiview/full?controls">Open wall</a>{{ else }}<a href="/ui/multiview">Close</a>{{ end }}
+</div>
+<div class="wall-bar">
+  <div id="presets" role="group" aria-label="Layouts">
+    <button data-layout="4" title="2 × 2" aria-label="2 × 2"></button>
+    <button data-layout="9" title="3 × 3" aria-label="3 × 3"></button>
+    <button data-layout="16" title="4 × 4" aria-label="4 × 4"></button>
+    <button data-layout="focus" title="Focus with five cameras" aria-label="Focus with five cameras"></button>
+  </div>
+  <select id="grid-size" aria-label="Grid">
+    <option value="stack">1 column</option><option value="1">1 × 1</option>
+    <option value="4">2 × 2</option><option value="6">3 × 2</option>
+    <option value="9">3 × 3</option><option value="focus">Focus</option>
+    <option value="12">4 × 3</option><option value="16">4 × 4</option>
+    <option value="25">5 × 5</option><option value="36">6 × 6</option>
+    <option value="49">7 × 7</option><option value="custom">Custom</option>
+  </select>
+  <button id="edit-grid">Edit grid</button>
+  <label>Video <select id="scale">
+    <option value="contain">Fit</option><option value="cover">Cover</option><option value="fill">Stretch</option>
+  </select></label>
+  <label>Player <select id="player-type">
+    <option value="mse">MSE</option><option value="hls">HLS</option>
+    <option value="hlsll">LL-HLS</option><option value="webrtc">WebRTC</option>
+  </select></label>
+  <button id="grid-fullscreen" title="Fullscreen" aria-label="Fullscreen">⛶</button>
+</div>
+<div id="wall-message" role="status"></div>
+<div class="wall">
+  <div id="grid" class="grid" {{ if eq .page "fullscreenmulti" }}data-fill="1"{{ end }}></div>
+  {{ template "catalog.tmpl" . }}
+  <dialog id="layout-dialog">
+    <form method="dialog">
+      <h2>Save layout</h2>
+      <label>Name <input name="name" required maxlength="60" placeholder="Front desk"></label>
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="save" class="primary">Save</button>
+    </form>
+  </dialog>
+  <dialog id="grid-dialog">
+    <form method="dialog">
+      <h2>Custom grid</h2>
+      <label>Columns <input name="cols" type="number" min="1" max="7" required></label>
+      <label>Rows <input name="rows" type="number" min="1" max="7" required></label>
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="apply" class="primary">Apply</button>
+    </form>
+  </dialog>
+  <dialog id="tile-dialog">
+    <form method="dialog">
+      <h2>Tile settings</h2>
+      <label>Position <select name="place"></select></label>
+      <label>Columns <input name="width" type="number" min="1" required></label>
+      <label>Rows <input name="height" type="number" min="1" required></label>
+      <label>Video <select name="scale">
+        <option value="">Use grid setting</option><option value="contain">Fit</option>
+        <option value="cover">Cover</option><option value="fill">Stretch</option>
+      </select></label>
+      <div>
+        <button type="button" data-picker-action>Replace camera</button>
+        <button type="button" data-clear-action>Clear</button>
+      </div>
+      <p role="alert"></p>
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="apply" class="primary">Apply</button>
+    </form>
+  </dialog>
+  <template id="tile-template">
+    <div class="tile" data-player="none">
+      <video autoplay muted playsinline></video>
+      <button data-add>＋ Camera</button>
+      <div class="cell-tools">
+        <span data-info></span>
+        <button data-retry>Retry</button>
+        <button data-replace title="Replace camera" aria-label="Replace camera">↻</button>
+        <button data-remove title="Clear camera" aria-label="Clear camera">×</button>
+      </div>
+      <button data-move aria-label="Move or edit tile" title="Drag to move or click to edit">⠿</button>
+      <button data-resize aria-label="Resize tile" title="Drag to resize or click to edit">◢</button>
+    </div>
+  </template>
+</div>
