@@ -84,7 +84,7 @@ Restart manually. See [settings and password semantics](server-settings.md).
 
 ## ONVIF and RTMP push
 
-The combined build includes [#638](https://github.com/deepch/RTSPtoWeb/pull/638) and [#639](https://github.com/deepch/RTSPtoWeb/pull/639). On authorized networks only, POST `/onvif/discover` with `{}` to discover devices. POST `/onvif/profiles` with host, user and password to request profiles and RTSP URIs. Send credentials only over a protected connection.
+The combined build includes [#638](https://github.com/deepch/RTSPtoWeb/pull/638) and [#639](https://github.com/deepch/RTSPtoWeb/pull/639). On authorized networks only, POST `/onvif/discover` with `{}` to [discover devices](guide.md#discover-cameras). Both Basic Auth credentials must be configured. Cross-site browser searches return 403. A concurrent search returns 429. Cancel by aborting the request. Each result includes a name and address, with optional `model`, `endpoint`, `xaddr` and `added` fields. POST `/onvif/profiles` with host, user and password to request profiles and RTSP URIs. Send credentials only over a protected connection.
 
 GET `C/push` lists indexed targets. POST `C/push/add` or `C/push/{index}/edit` with `{"url":"rtmps://example.org/app/key","audio":"auto"}`. DELETE `C/push/{index}/delete` removes one. Re-read indices after removal. A masked key returned unchanged retains the original. Audio modes are auto (AAC or silence), camera (camera AAC only), silent and none. Targets keep on-demand sources connected. Inspect status.state, bytes and bitrate for each target.
 

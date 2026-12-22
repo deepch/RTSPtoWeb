@@ -29,7 +29,8 @@ var (
 // Camera is one device found by Discover.
 type Camera struct {
 	// Name is the ONVIF name scope, or Address when there is none.
-	Name string `json:"name"`
+	Name  string `json:"name"`
+	Model string `json:"model,omitempty"`
 	// Address is the IP that answered the probe.
 	Address string `json:"address"`
 	// Endpoint is the WS-Addressing endpoint reference of the device.
@@ -266,6 +267,9 @@ func mergeCameras(devices []onvif.Device) []Camera {
 		cam := cameraFrom(dev)
 		if i, ok := index[key]; ok {
 			prev := &out[i]
+			if prev.Model == "" {
+				prev.Model = cam.Model
+			}
 			if !prev.named && cam.named {
 				prev.Name = cam.Name
 				prev.named = true
@@ -292,7 +296,7 @@ func cameraFrom(dev onvif.Device) Camera {
 	if dev.Source.IsValid() {
 		addr = dev.Source.String()
 	}
-	name := scopeName(dev.Scopes)
+	name := scopeValue(dev.Scopes, "name")
 	named := name != ""
 	if !named {
 		name = addr
@@ -306,6 +310,7 @@ func cameraFrom(dev onvif.Device) Camera {
 	}
 	return Camera{
 		Name:     name,
+		Model:    scopeValue(dev.Scopes, "hardware"),
 		Address:  addr,
 		Endpoint: dev.Endpoint,
 		XAddr:    xaddr,
@@ -328,25 +333,24 @@ func firstXAddr(addrs []string) string {
 	return ""
 }
 
-// scopeName returns the ONVIF name scope, with percent-encoding decoded.
-// The scope is onvif://www.onvif.org/name/<name>.
-func scopeName(scopes []string) string {
+// scopeValue reads percent-decoded name or hardware information.
+func scopeValue(scopes []string, kind string) string {
 	for _, scope := range scopes {
-		if name := oneScopeName(scope); name != "" {
+		if name := oneScope(scope, kind); name != "" {
 			return name
 		}
 	}
 	return ""
 }
 
-func oneScopeName(scope string) string {
+func oneScope(scope, kind string) string {
 	u, err := url.Parse(strings.TrimSpace(scope))
 	if err != nil {
 		return ""
 	}
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 	for i := 0; i < len(parts); i++ {
-		if parts[i] != "name" || i+1 >= len(parts) {
+		if parts[i] != kind || i+1 >= len(parts) {
 			continue
 		}
 		name := strings.TrimSpace(strings.Join(parts[i+1:], "/"))

@@ -1,8 +1,19 @@
 {{ if .onvif }}
 <div hidden data-camera class="mt-4 space-y-2 text-sm">
-  <p>Find a camera or enter its address manually.</p>
-  <button type="button" data-discover class="rounded-lg bg-slate-100 px-3 py-2">Find camera</button>
-  <select hidden aria-label="Discovered cameras" data-cameras class="w-full rounded-lg bg-slate-50 p-4"></select>
+  <section class="discovery">
+    <h2>Discover cameras</h2>
+    <p>Search the server’s local IPv4 networks with ONVIF WS-Discovery. Allow up to 20 seconds.</p>
+    {{ if not .login }}<p>Configure a server login and password to enable discovery.</p>{{ end }}
+    <div class="discovery-actions">
+      <button type="button" class="primary" data-discover {{ if not .login }}disabled{{ end }}>Start search</button>
+      <button type="button" data-cancel hidden>Cancel</button>
+      <button type="button" data-manual>Enter address manually</button>
+    </div>
+    <progress hidden aria-label="Searching server networks"></progress>
+    <p data-search-status role="status"></p>
+    <div data-cameras></div>
+  </section>
+  <p>Verify the device address before entering camera credentials.</p>
   <label class="block">Device address
     <input data-host autocomplete="off" class="block w-full rounded-lg border border-slate-200 px-3 py-2" placeholder="192.168.1.10:8080">
   </label>
@@ -14,7 +25,13 @@
     <input data-password type="password" autocomplete="new-password" class="block w-full rounded-lg border border-slate-200 px-3 py-2">
   </label>
   <button type="button" data-profiles class="rounded-lg bg-slate-100 px-3 py-2">Load profiles</button>
-  <select hidden aria-label="Stream profile" data-profile class="w-full rounded-lg bg-slate-50 p-4"></select>
+  <div data-profile-picker hidden>
+    <label>Main profile<select data-profile class="block w-full"></select></label>
+    {{ if not .uuid }}
+    <label hidden>Sub profile (optional)<select data-sub-profile class="block w-full"></select></label>
+    {{ end }}
+    <button type="button" data-apply class="primary">Use profiles</button>
+  </div>
   <p role="status" class="text-xs text-slate-500"></p>
 </div>
 {{ end }}

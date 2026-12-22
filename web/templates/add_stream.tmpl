@@ -2,7 +2,10 @@
 <main class="camera-form">
   <h1 class="text-lg font-semibold tracking-tight">{{ if .uuid }}Edit{{ else }}Add{{ end }} camera</h1>
   <p class="mt-1 text-sm text-slate-500">On demand connects when a viewer starts playback. Persistent keeps the source connected.</p>
-  <form novalidate id="stream-form" {{ if .uuid }}inert{{ end }} class="mt-4 space-y-4">
+  {{ if and .onvif (not .uuid) }}
+  <button type="button" class="primary discover-link" id="open-discovery">Discover cameras</button>
+  {{ end }}
+  <form autocomplete="off" novalidate id="stream-form" {{ if .uuid }}inert{{ end }} class="mt-4 space-y-4">
     <div id="channels" class="space-y-4">
       <fieldset class="channel-form rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
         <legend class="px-1 text-sm font-medium">Main channel</legend>
@@ -67,4 +70,5 @@
     <p id="form-status" class="hidden text-sm" role="status"></p>
   </form>
 </main>
+{{ if .onvif }}<script src="/static/js/discovery.js"></script>{{ end }}
 {{ template "foot.tmpl" . }}

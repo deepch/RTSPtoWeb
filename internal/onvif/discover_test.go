@@ -75,7 +75,7 @@ func probeMatches(relatesTo, xaddrs string) string {
       <d:ProbeMatch>
         <a:EndpointReference><a:Address>urn:uuid:cam-1</a:Address></a:EndpointReference>
         <d:Types>dn:NetworkVideoTransmitter tds:Device</d:Types>
-        <d:Scopes>onvif://www.onvif.org/type/video_encoder onvif://www.onvif.org/name/Front%20Door</d:Scopes>
+        <d:Scopes>onvif://www.onvif.org/type/video_encoder onvif://www.onvif.org/name/Front%20Door onvif://www.onvif.org/hardware/Cam%202</d:Scopes>
         <d:XAddrs>` + xaddrs + `</d:XAddrs>
         <d:MetadataVersion>1</d:MetadataVersion>
       </d:ProbeMatch>
@@ -109,7 +109,7 @@ func TestDiscoverParsesProbeMatches(t *testing.T) {
 		t.Fatalf("cameras = %+v", cams)
 	}
 	c := cams[0]
-	if c.Endpoint != "urn:uuid:cam-1" || c.Name != "Front Door" || c.Address != "192.0.2.15" || c.XAddr != "http://192.0.2.15:8000/onvif/device_service" {
+	if c.Endpoint != "urn:uuid:cam-1" || c.Name != "Front Door" || c.Model != "Cam 2" || c.Address != "192.0.2.15" || c.XAddr != "http://192.0.2.15:8000/onvif/device_service" {
 		t.Fatalf("camera 1 = %+v", c)
 	}
 	// An XAddr with user information is dropped and replaced by the
