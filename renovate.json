@@ -3,5 +3,13 @@
   "description": "Source: github.com/deepch/RTSPtoWebRTC renovate.json @ 46e6452",
   "extends": ["config:recommended"],
   "dependencyDashboard": {"enabled": true, "autoclose": true},
+  "packageRules": [
+    {
+      "description": "Keep the CLI on the imported v2 API until its entry point migrates",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/urfave/cli/v2"],
+      "allowedVersions": "<3.0.0"
+    }
+  ],
   "postUpdateOptions": ["gomodTidy"]
 }
