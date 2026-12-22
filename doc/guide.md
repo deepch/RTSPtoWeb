@@ -108,7 +108,7 @@ Select a tile in Live, then a camera. On a phone, tap the name and search. Choos
 |---|---|
 | MSE | Live fMP4 through a WebSocket. Allow Upgrade through the proxy. |
 | WebRTC | Interactive monitoring. Signalling uses HTTP, media needs an ICE path. |
-| HLS | HTTP playlists with segmented video. Expect a startup buffer. |
+| HLS | HTTP playlists with segmented video. The first playlist normally waits for five complete segments. For long GOPs, two or more segments covering at least ten seconds also qualify. |
 | LL-HLS | Parts and blocking playlist reloads. Avoid proxy buffering and caching live playlists. |
 
 Embed a single player with `?embed=1` as in the [README](../README.md#api). Use HTTPS on both sides of a secure page. The parent must allow autoplay and fullscreen. The All page opens four players and consumes additional bandwidth.

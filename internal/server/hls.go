@@ -15,7 +15,7 @@
 // owner decision 2) and one the LL-HLS options (/hlsll/).
 //
 // From master (plan 1.4.1): a playlist request without _HLS_msn waits up
-// to 40s until the playlist holds 5 segments (HLS) or one complete segment
+// to 40s for the classic startup window (see playlistReady) or one segment
 // (LL-HLS), and is answered 503 otherwise. Blocking LL-HLS reloads with
 // _HLS_msn and _HLS_part are answered by vdk, which waits for exactly the
 // requested segment or part. Every file, the segments and parts included,
@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -188,9 +189,34 @@ func (s *Server) playlistToken(rec *bufferedResponse, r *http.Request) {
 	rec.body.WriteString(strings.Join(lines, "\n"))
 }
 
-// hlsPlaylist answers the playlist once it holds minSegments complete
-// segments, asking again every PlaylistPoll for up to PlaylistWait, as
-// master did (apiHTTPHLS.go: 40 tries a second apart, seq >= 5).
+// A long keyframe interval can make five complete segments take longer
+// than the playlist deadline. Accept the equivalent amount of media once
+// two segments are available. LL-HLS still needs one complete segment.
+func playlistReady(body []byte, count int, target time.Duration) bool {
+	segments := bytes.Count(body, []byte("#EXTINF:"))
+	if segments >= count {
+		return true
+	}
+	if segments < 2 {
+		return false
+	}
+	var seconds float64
+	for line := range bytes.Lines(body) {
+		value, found := bytes.CutPrefix(line, []byte("#EXTINF:"))
+		if !found {
+			continue
+		}
+		duration, _, _ := bytes.Cut(value, []byte(","))
+		n, err := strconv.ParseFloat(string(duration), 64)
+		if err != nil || n <= 0 {
+			return false
+		}
+		seconds += n
+	}
+	return seconds >= float64(count)*target.Seconds()
+}
+
+// hlsPlaylist polls for a complete startup window until PlaylistWait expires.
 func (s *Server) hlsPlaylist(w http.ResponseWriter, r *http.Request, ss *sessions, ch *streams.Channel, minSegments int) {
 	ctx, cancel := context.WithTimeout(r.Context(), s.hls.opts.PlaylistWait)
 	defer cancel()
@@ -218,7 +244,7 @@ func (s *Server) hlsPlaylist(w http.ResponseWriter, r *http.Request, ss *session
 			}
 			rec.body.WriteString("#EXT-X-ENDLIST\n")
 		}
-		if rec.code == http.StatusOK && bytes.Count(rec.body.Bytes(), []byte("#EXTINF:")) >= minSegments {
+		if rec.code == http.StatusOK && playlistReady(rec.body.Bytes(), minSegments, ss.opts.SegmentDuration) {
 			s.playlistToken(rec, r)
 			rec.copyTo(w)
 			return
@@ -646,7 +672,7 @@ func (s *Server) endHLS(w http.ResponseWriter, r *http.Request) {
 	req.URL.RawQuery = ""
 	rec := &bufferedResponse{header: http.Header{}, code: http.StatusOK}
 	session.muxer.ServeHTTP(rec, req)
-	if rec.code != 200 || bytes.Count(rec.body.Bytes(), []byte("#EXTINF:")) < min(hlsMinSegments, ss.opts.Segments) {
+	if rec.code != 200 || !playlistReady(rec.body.Bytes(), min(hlsMinSegments, ss.opts.Segments), ss.opts.SegmentDuration) {
 		session.mu.Unlock()
 		hlsFail(w, r, errPlaylistNotReady)
 		return
