@@ -41,7 +41,7 @@ func TestParse(t *testing.T) {
 		t.Errorf("server = %+v", s)
 	}
 	want := Channel{URL: "rtsp://user:pass@10.0.0.2/stream1", OnDemand: true, Debug: true, InsecureTLS: true, UDP: true, MaxViewers: 3, DisableAudio: true}
-	if c := cfg.Streams["cam"].Channels["0"]; c != want {
+	if c := cfg.Streams["cam"].Channels["0"]; !reflect.DeepEqual(c, want) {
 		t.Errorf("channel = %+v, want %+v", c, want)
 	}
 }

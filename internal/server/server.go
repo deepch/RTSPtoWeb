@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/deepch/RTSPtoWeb/internal/config"
+	"github.com/deepch/RTSPtoWeb/internal/push"
 	"github.com/deepch/RTSPtoWeb/internal/streams"
 )
 
@@ -48,6 +49,9 @@ type Options struct {
 	ONVIF ONVIFOptions
 	// HLS configures HLS and LL-HLS (hls.go).
 	HLS HLSOptions
+	// Push reports the state of the RTMP push targets (api_push.go); nil
+	// lists them as connecting.
+	Push *push.Manager
 }
 
 // Server serves HTTP. Create it with New.
@@ -133,6 +137,7 @@ func (s *Server) routes() {
 	s.hlsRoutes()
 	s.onvifRoutes()
 	s.mseRoutes()
+	s.pushRoutes()
 
 	// Anything else is an error in the envelope as well.
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

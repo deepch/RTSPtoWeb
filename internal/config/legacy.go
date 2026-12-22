@@ -47,6 +47,7 @@ type fileChannel struct {
 	UDP                bool   `json:"udp,omitempty"`
 	ONVIF              *ONVIF `json:"onvif,omitempty"`
 	MaxViewers         int    `json:"max_viewers,omitempty"`
+	Push               []Push `json:"push,omitempty"`
 }
 
 // MarshalJSON writes the master keys. Like Save, it leaves & < > in URLs
@@ -65,6 +66,7 @@ func (c Channel) MarshalJSON() ([]byte, error) {
 		UDP:                c.UDP,
 		ONVIF:              c.ONVIF,
 		MaxViewers:         c.MaxViewers,
+		Push:               c.Push,
 	})
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), err
 }
@@ -86,6 +88,7 @@ func (c *Channel) UnmarshalJSON(data []byte) error {
 		UDP:          f.UDP,
 		ONVIF:        f.ONVIF,
 		MaxViewers:   f.MaxViewers,
+		Push:         f.Push,
 	}
 	return nil
 }
