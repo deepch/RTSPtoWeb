@@ -13,11 +13,11 @@ package source
 
 import (
 	"context"
-	"errors"
+
 	"fmt"
 	"log/slog"
 	"net/url"
-	"slices"
+
 	"strings"
 	"sync"
 	"time"
@@ -61,15 +61,7 @@ func DialDVRIP(cfg relay.Config) (relay.Source, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dvrip %s: %w", redact(cfg.URL, "dvrip URL"), err)
 	}
-	s := &dvripSource{
-		c:       c,
-		codecs:  codecs,
-		packets: make(chan *av.Packet, 64),
-		signals: make(chan int, 4),
-		done:    make(chan struct{}),
-	}
-	go s.read()
-	return s, nil
+	return newDemuxSource(c, codecs), nil
 }
 
 // noteIgnored warns once when a config asks for options the DVRIP client
@@ -91,68 +83,6 @@ func checkDVRIPURL(raw string) error {
 		return fmt.Errorf("dvrip: want a dvrip://host[:port]/stream URL, got %s", redact(raw, "dvrip URL"))
 	}
 	return nil
-}
-
-// dvripSource is one DVRIP session seen as a relay.Source.
-type dvripSource struct {
-	c       av.DemuxCloser
-	mu      sync.Mutex
-	codecs  []av.CodecData
-	packets chan *av.Packet
-	signals chan int
-	done    chan struct{}
-	once    sync.Once
-}
-
-func (s *dvripSource) read() {
-	for {
-		pkt, err := s.c.ReadPacket()
-		if errors.Is(err, vdkdvrip.ErrCodecDataChange) {
-			// New SPS/PPS: Streams has the new codecs, the packet that
-			// carried them comes with the next ReadPacket.
-			var codecs []av.CodecData
-			if codecs, err = s.c.Streams(); err == nil {
-				s.mu.Lock()
-				s.codecs = codecs
-				s.mu.Unlock()
-				s.signal(relay.SignalCodecUpdate)
-				continue
-			}
-		}
-		if err != nil {
-			s.signal(relay.SignalStop)
-			return
-		}
-		select {
-		case s.packets <- &pkt:
-		case <-s.done:
-			return
-		}
-	}
-}
-
-func (s *dvripSource) signal(sig int) {
-	select {
-	case s.signals <- sig:
-	case <-s.done:
-	}
-}
-
-func (s *dvripSource) Codecs() []av.CodecData {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Clone(s.codecs)
-}
-
-func (s *dvripSource) Packets() <-chan *av.Packet { return s.packets }
-func (s *dvripSource) Signals() <-chan int        { return s.signals }
-
-// Close ends the session. Closing the TCP connection unblocks ReadPacket.
-func (s *dvripSource) Close() {
-	s.once.Do(func() {
-		close(s.done)
-		s.c.Close()
-	})
 }
 
 var _ relay.Dialer = DialDVRIP

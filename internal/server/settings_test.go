@@ -129,3 +129,26 @@ func TestICESettings(t *testing.T) {
 		t.Fatal("legacy URL leaked")
 	}
 }
+
+func TestRTSPSessionTiming(t *testing.T) {
+	e := newEnv(t, `{"channel_defaults":{"rtsp_setup_seconds":45},"streams":{}}`)
+	for _, body := range []string{`{"channels":{"0":{"url":"rtsp://localhost/live","rtsp_setup_seconds":121}}}`, `{"channels":{"0":{"url":"rtsp://localhost/live","rtsp_keep_alive_seconds":-1}}}`} {
+		if r := e.do("POST", "/stream/cam/add", body); r.code == 200 {
+			t.Fatalf("invalid timing accepted: %s", body)
+		}
+	}
+	if r := e.do("POST", "/stream/cam/add", `{"channels":{"0":{"url":"rtsp://localhost/live","on_demand":true,"rtsp_keep_alive_seconds":5}}}`); r.code != 200 {
+		t.Fatal(r)
+	}
+	c, _, err := config.Load(e.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := c.Effective(c.Streams["cam"].Channels["0"])
+	if ch.RTSPSetupSeconds != 45 || ch.RTSPKeepAliveSeconds != 5 {
+		t.Fatal("lost inherited setup or explicit keep-alive")
+	}
+	if r := e.do("GET", "/stream/cam/info", ""); r.code != 200 || !strings.Contains(r.body, `"rtsp_keep_alive_seconds": 5`) {
+		t.Fatal(r)
+	}
+}
