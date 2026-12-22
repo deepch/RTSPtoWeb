@@ -6,6 +6,7 @@
   {{ $channel := .channel }}
   {{ $kind := "mse" }}
   {{ if eq $page "play_hls" }}{{ $kind = "hls" }}{{ end }}
+  {{ if eq $page "play_hlsll" }}{{ $kind = "hlsll" }}{{ end }}
   {{ if eq $page "play_webrtc" }}{{ $kind = "webrtc" }}{{ end }}
   {{ if eq $page "play_all" }}{{ $kind = "all" }}{{ end }}
   <nav class="flex gap-1 overflow-x-auto pb-1 text-sm lg:flex-col lg:overflow-visible">

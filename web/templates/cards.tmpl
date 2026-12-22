@@ -37,6 +37,7 @@
         {{ if gt (len $value.Channels) 1 }}<span>Ch {{ $k }}</span>{{ end }}
         <a href="/ui/player/mse/{{ $key }}/{{ $k }}">MSE</a>
         <a href="/ui/player/hls/{{ $key }}/{{ $k }}">HLS</a>
+        <a href="/ui/player/hlsll/{{ $key }}/{{ $k }}">LL-HLS</a>
         <a href="/ui/player/webrtc/{{ $key }}/{{ $k }}">WebRTC</a>
         <a href="/ui/player/all/{{ $key }}/{{ $k }}">All</a>
       </div>

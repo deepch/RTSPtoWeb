@@ -88,6 +88,7 @@
     const onLive = () => {
       if (stage.dataset.state === 'error') return;
       setState(stage, 'live');
+      stage.removeAttribute('aria-busy');
       const err = field(stage, 'error-text');
       if (err) err.classList.add('hidden');
     };
@@ -130,9 +131,22 @@
   const startHls = (video, url, lowLatency, stage) => {
     let dead = false;
     let hls = null;
+    const waiting = () => {
+      if (!dead && !video.paused && stage.dataset.state !== 'error') {
+        stage.setAttribute('aria-busy', 'true');
+      }
+    };
+    const clear = () => stage.removeAttribute('aria-busy');
+    video.addEventListener('waiting', waiting);
+    video.addEventListener('pause', clear);
+    video.addEventListener('ended', clear);
     let retry = null;
     const stop = () => {
       dead = true;
+      video.removeEventListener('waiting', waiting);
+      video.removeEventListener('pause', clear);
+      video.removeEventListener('ended', clear);
+      clear();
       clearTimeout(retry);
       if (hls) hls.destroy();
       hls = null;
@@ -142,6 +156,7 @@
     };
     const schedule = (why) => {
       if (dead) return;
+      clear();
       showError(stage, why);
       clearTimeout(retry);
       retry = setTimeout(() => { if (!dead) open(); }, 3000);
@@ -151,6 +166,7 @@
       setState(stage, 'connecting');
       if (hls) hls.destroy();
       hls = null;
+      stage.setAttribute('aria-busy', 'true');
       video.onerror = () => schedule(video.error ? 'Video error ' + video.error.code : 'Video error');
       if (window.Hls && Hls.isSupported()) {
         hls = new Hls({ manifestLoadingTimeOut: 60000, lowLatencyMode: lowLatency });
@@ -393,6 +409,7 @@
 
   const kindForPage = {
     play_hls: 'hls',
+    play_hlsll: 'hlsll',
     play_mse: 'mse',
     play_webrtc: 'webrtc',
   };
