@@ -125,9 +125,11 @@ func serve(ctx context.Context, cfg *config.Config, path string) error {
 	}
 
 	errc := make(chan error, 2)
+	pending := 1
 	go func() { errc <- httpSrv.ListenAndServe() }()
 	slog.Info("listening", "addr", cfg.Server.HTTPPort, "streams", len(cfg.Streams))
 	if httpsSrv != nil {
+		pending++
 		go func() { errc <- httpsSrv.ListenAndServeTLS("", "") }()
 		slog.Info("listening https", "addr", httpsSrv.Addr, "auto_tls", cfg.Server.HTTPSAutoTLS)
 		servers = append(servers, httpsSrv)
@@ -135,6 +137,7 @@ func serve(ctx context.Context, cfg *config.Config, path string) error {
 
 	select {
 	case err = <-errc:
+		pending--
 		// One listener failed; the others are shut down below.
 	case <-ctx.Done():
 		slog.Info("shutting down")
@@ -143,6 +146,19 @@ func serve(ctx context.Context, cfg *config.Config, path string) error {
 	defer done()
 	if serr := shutdown(shutdownCtx, cancel, servers, srv, reg); err == nil {
 		err = serr
+	}
+	// Shutdown can run after ListenAndServe checks its shutdown flag
+	// but before Serve registers the listener. Wait for that socket to
+	// close as well, within the original shutdown deadline.
+	for range pending {
+		select {
+		case <-errc:
+		case <-shutdownCtx.Done():
+			if err == nil {
+				return shutdownCtx.Err()
+			}
+			return err
+		}
 	}
 	return err
 }
