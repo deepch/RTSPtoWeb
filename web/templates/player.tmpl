@@ -4,7 +4,7 @@
 {{ if eq .page "play_hls" }}{{ $label = "HLS" }}{{ $kind = "hls" }}{{ end }}
 {{ if eq .page "play_webrtc" }}{{ $label = "WebRTC" }}{{ $kind = "webrtc" }}{{ end }}
 <div data-player>
-  <div data-stage data-kind="{{ $kind }}" data-state="connecting">
+  <div id="stage" data-stage data-kind="{{ $kind }}" data-state="connecting">
     <video autoplay muted playsinline></video>
   </div>
   <div class="player-caption" data-embed-hide>
@@ -25,4 +25,11 @@
     </div>
   </div>
   {{ template "status.tmpl" . }}
+  <nav class="protocols playback-switch" aria-label="Playback mode" data-embed-hide>
+    <a href="/ui/player/mse/{{ .uuid }}/{{ .channel }}" {{ if eq $kind "mse" }}aria-current="page"{{ end }}>MSE</a>
+    <a href="/ui/player/hls/{{ .uuid }}/{{ .channel }}" {{ if eq $kind "hls" }}aria-current="page"{{ end }}>HLS</a>
+    <a href="/ui/player/webrtc/{{ .uuid }}/{{ .channel }}" {{ if eq $kind "webrtc" }}aria-current="page"{{ end }}>WebRTC</a>
+    <a href="/ui/player/all/{{ .uuid }}/{{ .channel }}" title="Compare all modes including LL-HLS">All</a>
+    <button type="button" data-expand aria-pressed="false">Expand</button>
+  </nav>
 </div>

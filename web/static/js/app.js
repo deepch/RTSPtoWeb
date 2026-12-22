@@ -19,6 +19,12 @@
     box.scrollTop = box.scrollHeight;
   };
 
+  const expand = document.querySelector('[data-expand]');
+  expand?.addEventListener('click', () => {
+    const wide = expand.closest('.watch').classList.toggle('expanded');
+    expand.setAttribute('aria-pressed', String(wide));
+    expand.textContent = wide ? 'Compact' : 'Expand';
+  });
   const menu = document.getElementById('menu');
   const sidebar = document.querySelector('[data-sidebar]');
   for (const button of [menu, sidebar]) {
