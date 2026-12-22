@@ -20,10 +20,11 @@ type streamJSON struct {
 }
 
 type channelJSON struct {
-	RetrySeconds         int `json:"retry_seconds,omitempty"`
-	PacketTimeoutSeconds int `json:"packet_timeout_seconds,omitempty"`
-	RTSPKeepAliveSeconds int `json:"rtsp_keep_alive_seconds,omitempty"`
-	RTSPSetupSeconds     int `json:"rtsp_setup_seconds,omitempty"`
+	RetrySeconds          int `json:"retry_seconds,omitempty"`
+	PacketTimeoutSeconds  int `json:"packet_timeout_seconds,omitempty"`
+	RTSPKeepAliveSeconds  int `json:"rtsp_keep_alive_seconds,omitempty"`
+	WebRTCKeyframeSeconds int `json:"webrtc_keyframe_seconds,omitempty"`
+	RTSPSetupSeconds      int `json:"rtsp_setup_seconds,omitempty"`
 
 	Name               string `json:"name,omitempty"`
 	URL                string `json:"url,omitempty"`
@@ -54,10 +55,11 @@ type channelInfo struct {
 // configured, without channel_defaults, as the client sent it.
 func (s *Server) channelOut(streamID, id string, cfg config.Channel, info bool) channelJSON {
 	out := channelJSON{
-		RetrySeconds:         cfg.RetrySeconds,
-		PacketTimeoutSeconds: cfg.PacketTimeoutSeconds,
-		RTSPKeepAliveSeconds: cfg.RTSPKeepAliveSeconds,
-		RTSPSetupSeconds:     cfg.RTSPSetupSeconds,
+		RetrySeconds:          cfg.RetrySeconds,
+		PacketTimeoutSeconds:  cfg.PacketTimeoutSeconds,
+		RTSPKeepAliveSeconds:  cfg.RTSPKeepAliveSeconds,
+		WebRTCKeyframeSeconds: cfg.WebRTCKeyframeSeconds,
+		RTSPSetupSeconds:      cfg.RTSPSetupSeconds,
 
 		Name:               cfg.Name,
 		URL:                maskURL(cfg.URL),

@@ -86,6 +86,10 @@ type codecViewer interface {
 // muxer until the peer goes away, the source stays silent, the tracks
 // change or ctx ends. It always closes both.
 func Forward(ctx context.Context, m Muxer, v Viewer, codecs []av.CodecData, timeout time.Duration) error {
+	return forward(ctx, m, v, codecs, timeout, 0)
+}
+
+func forward(ctx context.Context, m Muxer, v Viewer, codecs []av.CodecData, timeout, keyTimeout time.Duration) error {
 	defer v.Close()
 	defer m.Close()
 	codecs = limitTracks(codecs)
@@ -94,6 +98,18 @@ func Forward(ctx context.Context, m Muxer, v Viewer, codecs []av.CodecData, time
 	var gen uint64
 	if cv != nil {
 		_, gen = cv.Codecs()
+	}
+	// Video viewers must not be kept alive indefinitely by audio packets.
+	hasVideo := false
+	for _, c := range codecs {
+		if Supported(c) && c.Type().IsVideo() {
+			hasVideo = true
+			break
+		}
+	}
+	requireKey := hasVideo && keyTimeout > 0
+	if requireKey {
+		timeout = keyTimeout
 	}
 	silence := time.NewTimer(timeout)
 	defer silence.Stop()
@@ -106,7 +122,6 @@ func Forward(ctx context.Context, m Muxer, v Viewer, codecs []av.CodecData, time
 		case <-silence.C:
 			return relay.ErrNoPackets
 		case pkt := <-v.Packets():
-			silence.Reset(timeout)
 			if cv != nil {
 				if now, g := cv.Codecs(); g != gen && now != nil {
 					gen = g
@@ -120,6 +135,9 @@ func Forward(ctx context.Context, m Muxer, v Viewer, codecs []av.CodecData, time
 			// Unsupported tracks (AAC, MJPEG) are skipped here.
 			if !counted(pkt) || int(pkt.Idx) >= len(codecs) || !Supported(codecs[pkt.Idx]) {
 				continue
+			}
+			if !hasVideo || (codecs[pkt.Idx].Type().IsVideo() && (!requireKey || pkt.IsKeyFrame)) {
+				silence.Reset(timeout)
 			}
 			if err := m.WritePacket(pkt); err != nil {
 				return fmt.Errorf("write packet: %w", err)
@@ -316,6 +334,6 @@ func (s *Server) serve(ch *streams.Channel, m Muxer, codecs []av.CodecData) {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	err = Forward(ctx, m, v, codecs, timeout)
+	err = forward(ctx, m, v, codecs, timeout, time.Duration(ch.Config().WebRTCKeyframeSeconds)*time.Second)
 	slog.Info("webrtc: viewer left", "channel", name, "err", err)
 }
