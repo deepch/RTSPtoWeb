@@ -246,7 +246,7 @@ func (r *Registry) DeleteChannel(streamID, channelID string) error {
 // startStream starts the channels of cfg. Caller holds r.mu.
 func (r *Registry) startStream(id string, cfg config.Stream) *stream {
 	s := &stream{cfg: cloneStream(cfg), channels: map[string]*Channel{}}
-	for n, ch := range cfg.Channels {
+	for n, ch := range s.cfg.Channels {
 		s.channels[n] = r.startChannel(id, n, ch)
 	}
 	return s
@@ -254,6 +254,7 @@ func (r *Registry) startStream(id string, cfg config.Stream) *stream {
 
 // setChannel starts a channel and records its config. Caller holds r.mu.
 func (r *Registry) setChannel(streamID string, s *stream, channelID string, cfg config.Channel) {
+	cfg = cloneChannel(cfg)
 	s.channels[channelID] = r.startChannel(streamID, channelID, cfg)
 	sc := cloneStream(s.cfg)
 	if sc.Channels == nil {
@@ -293,8 +294,16 @@ func stopAll(s *stream) {
 func cloneStream(s config.Stream) config.Stream {
 	s.Channels = maps.Clone(s.Channels)
 	for n, ch := range s.Channels {
-		ch.Push = slices.Clone(ch.Push)
-		s.Channels[n] = ch
+		s.Channels[n] = cloneChannel(ch)
 	}
 	return s
+}
+
+func cloneChannel(ch config.Channel) config.Channel {
+	if ch.ONVIF != nil {
+		device := *ch.ONVIF
+		ch.ONVIF = &device
+	}
+	ch.Push = slices.Clone(ch.Push)
+	return ch
 }

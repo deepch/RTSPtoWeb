@@ -103,9 +103,7 @@ func (c *Channel) ID() string { return c.id }
 func (c *Channel) Config() config.Channel {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	cfg := c.cfg
-	cfg.Push = slices.Clone(cfg.Push)
-	return cfg
+	return cloneChannel(c.cfg)
 }
 
 // Push returns the RTMP push targets and a channel that is closed when

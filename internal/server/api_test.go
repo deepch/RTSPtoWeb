@@ -449,3 +449,24 @@ func TestErrorsAreJSON(t *testing.T) {
 		t.Errorf("panic: %d %s", got.code, got.body)
 	}
 }
+
+// An empty channel map is omitted when saved. Adding the first channel
+// must also work after reloading the resulting file (issue 308).
+func TestFirstChannelAfterRestart(t *testing.T) {
+	e := newEnv(t, emptyConfig)
+	if got := e.do("POST", "/stream/demo1/add", `{"name":"demo1","channels":{}}`); got.code != http.StatusOK {
+		t.Fatal(got.body)
+	}
+	saved, err := os.ReadFile(e.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, env := range []*testEnv{e, newEnv(t, string(saved))} {
+		if got := env.do("POST", "/stream/demo1/channel/1/add", `{"url":"rtsp://camera/live","on_demand":true}`); got.code != http.StatusOK {
+			t.Fatal(got.body)
+		}
+		if env.savedStreams()["demo1"].Channels["1"].URL != "rtsp://camera/live" {
+			t.Fatal("missing saved channel")
+		}
+	}
+}
