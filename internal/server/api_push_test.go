@@ -167,14 +167,14 @@ func TestPushAPI(t *testing.T) {
 	refused("POST", "/stream/s/channel/0/push/add", `{"url": "http://h/app/secretish"}`, http.StatusBadRequest, "not an rtmp://")
 	refused("POST", "/stream/s/channel/0/push/add", `{"url": "rtmp://h/app/k", "audio": "loud"}`, http.StatusBadRequest, "audio")
 	refused("POST", "/stream/s/channel/0/push/7/edit", `{"url": "rtmp://h/app/k"}`, http.StatusNotFound, "push target not found")
-	refused("GET", "/stream/s/channel/0/push/x/delete", "", http.StatusNotFound, "push target not found")
+	refused("DELETE", "/stream/s/channel/0/push/x/delete", "", http.StatusNotFound, "push target not found")
 	refused("GET", "/stream/s/channel/9/push", "", http.StatusNotFound, "stream not found")
 	refused("POST", "/stream/s/channel/0/push/add", `{"url": `, http.StatusBadRequest, "")
 	if got := e.do("POST", "/stream/s/channel/0/push/add", `{"url": "rtmp://h/app/k"}`, "Content-Type", "text/plain"); got.code != http.StatusUnsupportedMediaType {
 		t.Errorf("add without JSON: %d", got.code)
 	}
 
-	// add and delete (all three methods)
+	// add and delete
 	ok("POST", "/stream/s/channel/0/push/add", `{"url": "rtmps://live.example:443/app/k3", "audio": "camera"}`)
 	if ts := targets(); len(ts) != 3 || ts[2].URL != "rtmps://live.example:443/app/k3" {
 		t.Fatalf("add: %+v", ts)
@@ -184,7 +184,10 @@ func TestPushAPI(t *testing.T) {
 	if ts := targets(); len(ts) != 1 || ts[0].URL != "rtmp://a.rtmp.youtube.com/live2/"+ytKey {
 		t.Fatalf("delete: %+v", ts)
 	}
-	ok("GET", "/stream/s/channel/0/push/0/delete", "")
+	if got := e.do("GET", "/stream/s/channel/0/push/0/delete", ""); got.code == 200 || len(targets()) != 1 {
+		t.Fatal("GET must not delete push targets")
+	}
+	ok("DELETE", "/stream/s/channel/0/push/0/delete", "")
 	if ts := targets(); ts != nil {
 		t.Fatalf("delete all: %+v", ts)
 	}

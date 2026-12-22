@@ -22,7 +22,6 @@ func (s *Server) pushRoutes() {
 	s.api("GET "+base, s.pushList)
 	s.api("POST "+base+"/add", s.pushAdd)
 	s.api("POST "+base+"/{index}/edit", s.pushEdit)
-	s.api("GET "+base+"/{index}/delete", s.pushDelete)
 	s.api("POST "+base+"/{index}/delete", s.pushDelete)
 	s.api("DELETE "+base+"/{index}/delete", s.pushDelete)
 }
@@ -121,7 +120,7 @@ func (s *Server) pushEdit(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// pushDelete is GET, POST or DELETE
+// pushDelete is POST or DELETE
 // /stream/{uuid}/channel/{channel}/push/{index}/delete.
 func (s *Server) pushDelete(w http.ResponseWriter, r *http.Request) {
 	id, n := r.PathValue("uuid"), r.PathValue("channel")
