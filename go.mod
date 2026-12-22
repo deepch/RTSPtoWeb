@@ -12,6 +12,7 @@ require (
 	github.com/pion/stun/v4 v4.0.1
 	github.com/pion/webrtc/v4 v4.2.30
 	github.com/urfave/cli/v2 v2.27.7
+	github.com/urfave/cli/v3 v3.16.1
 	golang.org/x/crypto v0.62.0
 )
 
