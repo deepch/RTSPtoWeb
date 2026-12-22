@@ -2,5 +2,6 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Source: github.com/deepch/RTSPtoWebRTC renovate.json @ 46e6452",
   "extends": ["config:recommended"],
+  "dependencyDashboard": {"enabled": true, "autoclose": true},
   "postUpdateOptions": ["gomodTidy"]
 }
