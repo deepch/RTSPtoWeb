@@ -1,0 +1,42 @@
+{{ if .onvif }}
+<details data-camera class="mt-4 space-y-2 text-sm">
+  <summary class="cursor-pointer font-medium">ONVIF camera</summary>
+  <button type="button" data-discover class="rounded-lg bg-slate-100 px-3 py-2">Find camera</button>
+  <select hidden aria-label="Discovered cameras" data-cameras class="w-full rounded-lg bg-slate-50 p-4"></select>
+  <label class="block">Device address
+    <input data-host autocomplete="off" class="block w-full rounded-lg border border-slate-200 px-3 py-2" placeholder="192.168.1.10:8080">
+  </label>
+  <label class="block">Username
+    <input data-user autocomplete="off" class="block w-full rounded-lg border border-slate-200 px-3 py-2">
+  </label>
+  <label class="block">Password
+    <input data-password type="password" autocomplete="new-password" class="block w-full rounded-lg border border-slate-200 px-3 py-2">
+  </label>
+  <button type="button" data-profiles class="rounded-lg bg-slate-100 px-3 py-2">Load profiles</button>
+  <select hidden aria-label="Stream profile" data-profile class="w-full rounded-lg bg-slate-50 p-4"></select>
+  <p role="status" class="text-xs text-slate-500"></p>
+</details>
+{{ end }}
+{{ if and .push .uuid }}
+<details data-push hidden class="mt-4 space-y-2 text-sm">
+  <summary class="cursor-pointer font-medium">RTMP push</summary>
+  <p class="text-xs text-slate-500">Target changes take effect immediately.</p>
+  <button type="button" data-refresh class="rounded-lg bg-slate-100 px-3 py-2">Refresh status</button>
+  <div data-targets class="space-y-4"></div>
+  <template>
+    <div class="space-y-2">
+      <input type="password" aria-label="RTMP destination" autocomplete="new-password" placeholder="rtmps://server/app/key" class="block w-full rounded-lg border border-slate-200 px-3 py-2">
+      <select aria-label="Push audio" class="rounded-lg bg-slate-50 px-3 py-2">
+        <option value="auto">Auto audio</option>
+        <option value="camera">Camera</option>
+        <option value="silent">Silence</option>
+        <option value="none">Video only</option>
+      </select>
+      <button type="button" data-save class="rounded-lg bg-slate-100 px-3 py-2">Add target</button>
+      <button type="button" data-delete hidden class="text-red-600">Delete</button>
+      <p class="text-xs text-slate-500"></p>
+    </div>
+  </template>
+  <p role="status" class="text-xs text-slate-500"></p>
+</details>
+{{ end }}
