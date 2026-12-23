@@ -7,6 +7,7 @@ package onviftest
 import (
 	"bytes"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,14 @@ type Cam struct {
 	// MediaBase is the base URL of the Media2 XAddr; empty is srv.URL.
 	MediaBase  string
 	StreamHost string
+	// TokenPaths returns /main and /sub for the browser fixture.
+	TokenPaths bool
+	// Fallback advertises Media1 and rejects Media2 GetProfiles.
+	Fallback      bool
+	MainToken     string
+	ExtraProfiles int
+	PTZBase       string
+	MoveDelay     time.Duration
 	// SnapshotURI is the GetSnapshotUri answer; empty is
 	// srv.URL/snapshot.jpg.
 	SnapshotURI string
@@ -123,8 +132,22 @@ func (c *Cam) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	c.calls[op]++
 	c.bodies = append(c.bodies, string(body))
+	fallback, moveDelay := c.Fallback, c.MoveDelay
 	c.mu.Unlock()
-	payload, ok := c.answer(op)
+	if op == "ContinuousMove" && moveDelay > 0 {
+		select {
+		case <-time.After(moveDelay):
+		case <-r.Context().Done():
+			return
+		}
+	}
+	if fallback && r.URL.Path == "/onvif/media2" && op == "GetProfiles" {
+		w.Header().Set("Content-Type", "application/soap+xml")
+		w.WriteHeader(http.StatusInternalServerError)
+		io.WriteString(w, `<s:Envelope xmlns:s="`+soapEnv+`" xmlns:ter="http://www.onvif.org/ver10/error"><s:Body><s:Fault><s:Code><s:Value>s:Receiver</s:Value><s:Subcode><s:Value>ter:ActionNotSupported</s:Value></s:Subcode></s:Code><s:Reason><s:Text xml:lang="en">Unsupported</s:Text></s:Reason></s:Fault></s:Body></s:Envelope>`)
+		return
+	}
+	payload, ok := c.answer(op, r.URL.Path, string(body))
 	w.Header().Set("Content-Type", "application/soap+xml; charset=utf-8")
 	if !ok {
 		w.WriteHeader(http.StatusBadRequest)
@@ -134,13 +157,29 @@ func (c *Cam) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><s:Envelope xmlns:s="`+soapEnv+`" xmlns:tds="`+nsDevice+`" xmlns:tt="`+nsSchema+`" xmlns:tr2="`+nsMedia2+`"><s:Body>`+payload+`</s:Body></s:Envelope>`)
 }
 
-func (c *Cam) answer(op string) (string, bool) {
+func (c *Cam) answer(op, path, body string) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	base := c.srv.URL
 	media := c.MediaBase
 	if media == "" {
 		media = base
+	}
+	const nsMedia = "http://www.onvif.org/ver10/media/wsdl"
+	if c.Fallback && path == "/onvif/media" {
+		switch op {
+		case "GetProfiles":
+			return `<GetProfilesResponse xmlns="` + nsMedia + `"><Profiles token="legacy"><tt:Name>Legacy</tt:Name></Profiles></GetProfilesResponse>`, true
+		case "GetStreamUri", "GetSnapshotUri":
+			if !strings.Contains(body, ">legacy<") {
+				return "", false
+			}
+			uri := base + "/snapshot.jpg"
+			if op == "GetStreamUri" {
+				uri = "rtsp://" + c.Host() + "/legacy"
+			}
+			return `<` + op + `Response xmlns="` + nsMedia + `"><MediaUri><tt:Uri>` + uri + `</tt:Uri></MediaUri></` + op + `Response>`, true
+		}
 	}
 	switch op {
 	case "GetSystemDateAndTime":
@@ -149,7 +188,15 @@ func (c *Cam) answer(op string) (string, bool) {
 		svc := func(ns, url string) string {
 			return `<tds:Service><tds:Namespace>` + ns + `</tds:Namespace><tds:XAddr>` + url + `</tds:XAddr><tds:Version><tt:Major>2</tt:Major><tt:Minor>0</tt:Minor></tds:Version></tds:Service>`
 		}
-		return `<tds:GetServicesResponse>` + svc(nsDevice, base+"/onvif/device_service") + svc(nsMedia2, media+"/onvif/media2") + svc("http://www.onvif.org/ver20/ptz/wsdl", base+"/ptz") + `</tds:GetServicesResponse>`, true
+		extra := ""
+		if c.Fallback {
+			extra = svc(nsMedia, media+"/onvif/media")
+		}
+		ptzBase := c.PTZBase
+		if ptzBase == "" {
+			ptzBase = base
+		}
+		return `<tds:GetServicesResponse>` + svc(nsDevice, base+"/onvif/device_service") + svc(nsMedia2, media+"/onvif/media2") + svc("http://www.onvif.org/ver20/ptz/wsdl", ptzBase+"/ptz") + extra + `</tds:GetServicesResponse>`, true
 	case "ContinuousMove", "GotoPreset", "Stop":
 		return `<` + op + `Response xmlns="http://www.onvif.org/ver20/ptz/wsdl"/>`, true
 	case "GetPresets":
@@ -160,13 +207,28 @@ func (c *Cam) answer(op string) (string, bool) {
 		if c.WrongProfilesReply {
 			return "<tr2:GetStreamUriResponse/>", true
 		}
+		token := c.MainToken
+		if token == "" {
+			token = "main"
+		}
+		var extra strings.Builder
+		for i := range c.ExtraProfiles {
+			fmt.Fprintf(&extra, `<tr2:Profiles token="extra%d"><tr2:Name>Extra %d</tr2:Name></tr2:Profiles>`, i, i)
+		}
 		return `<tr2:GetProfilesResponse>` +
-			`<tr2:Profiles token="main" fixed="true"><tr2:Name>Main</tr2:Name></tr2:Profiles>` +
+			`<tr2:Profiles token="` + token + `" fixed="true"><tr2:Name>Main</tr2:Name></tr2:Profiles>` +
 			`<tr2:Profiles token="sub" fixed="true"><tr2:Name>Sub</tr2:Name></tr2:Profiles>` +
-			`</tr2:GetProfilesResponse>`, true
+			extra.String() + `</tr2:GetProfilesResponse>`, true
 	case "GetStreamUri":
 		if c.StreamHost != "" {
 			base = "http://" + c.StreamHost
+		}
+		if c.TokenPaths {
+			path := "/main"
+			if strings.Contains(body, ">sub<") {
+				path = "/sub"
+			}
+			return `<tr2:GetStreamUriResponse><tr2:Uri>rtsp://` + c.Host() + path + `</tr2:Uri></tr2:GetStreamUriResponse>`, true
 		}
 		return `<tr2:GetStreamUriResponse><tr2:Uri>rtsp://` + strings.TrimPrefix(base, "http://") + `/Streaming/Channels/101?a=1&amp;b=2</tr2:Uri></tr2:GetStreamUriResponse>`, true
 	case "GetSnapshotUri":

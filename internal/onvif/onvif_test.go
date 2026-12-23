@@ -209,3 +209,73 @@ func TestProfilesOmitForeignStreamURI(t *testing.T) {
 		t.Fatalf("unexpected profiles: %+v, %v", list, err)
 	}
 }
+
+func TestMediaFallback(t *testing.T) {
+	c := onviftest.New(t)
+	c.Fallback = true
+	cred := Credentials{Host: c.Host()}
+	got, err := Profiles(t.Context(), cred, Options{})
+	if err != nil || len(got) != 1 || got[0].Token != "legacy" || got[0].URI != "rtsp://"+c.Host()+"/legacy" || c.Count("GetProfiles") != 2 {
+		t.Fatalf("fallback profiles %v: %v", got, err)
+	}
+	img, err := Poster(t.Context(), cred, Options{})
+	if err != nil || !bytes.Equal(img, onviftest.JPEG) || c.Count("GetProfiles") != 4 {
+		t.Fatalf("fallback poster %x: %v", img, err)
+	}
+}
+
+func TestProfilesAfterCameraChange(t *testing.T) {
+	c, next := onviftest.New(t), onviftest.New(t)
+	cred := Credentials{Host: c.Host(), User: "admin", Password: testPassword}
+	if _, err := Profiles(t.Context(), cred, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	c.Set(func(c *onviftest.Cam) { c.MediaBase = "http://" + next.Host() })
+	next.MainToken = "rotated"
+	got, err := Profiles(t.Context(), cred, Options{})
+	if err != nil || len(got) != 2 || got[0].Token != "rotated" || !strings.Contains(next.Bodies(), ">rotated<") || strings.Contains(next.Bodies(), ">main<") {
+		t.Fatalf("reconnect profiles %v: %v", got, err)
+	}
+	if _, err := Poster(t.Context(), cred, Options{}); err != nil || next.Count("SnapshotGET") != 1 {
+		t.Fatalf("reconnect poster: %v", err)
+	}
+}
+
+func TestEditorProfileLimit(t *testing.T) {
+	cam := onviftest.New(t)
+	cam.ExtraProfiles = 15
+	cred := Credentials{Host: cam.Host()}
+	list, err := Profiles(t.Context(), cred, Options{})
+	if err != nil || len(list) != 16 || list[15].Token != "extra13" || cam.Count("GetStreamUri") != 16 {
+		t.Fatalf("editor profiles %v, error %v, stream requests %d", list, err, cam.Count("GetStreamUri"))
+	}
+	choices, err := Control(t.Context(), cred, Options{}, Command{Action: "profiles"})
+	if err != nil || len(choices) != 17 || choices["extra14"] != "Extra 14" {
+		t.Fatalf("PTZ profiles %v: %v", choices, err)
+	}
+}
+
+func TestCameraResponseLimits(t *testing.T) {
+	c := onviftest.New(t)
+	cred := Credentials{Host: c.Host()}
+	if _, err := Profiles(t.Context(), cred, Options{Limit: 64}); !errors.Is(err, sdk.ErrResponseTooLarge) || Describe(err) != ErrTooLarge.Error() {
+		t.Fatalf("SOAP limit: %v", err)
+	}
+	const limit = 8192
+	c.Set(func(c *onviftest.Cam) { c.Image = append(c.Image, make([]byte, limit-len(c.Image))...) })
+	if img, err := Poster(t.Context(), cred, Options{Limit: limit}); err != nil || len(img) != limit {
+		t.Fatalf("exact limit: %d bytes, %v", len(img), err)
+	}
+	if _, err := Poster(t.Context(), cred, Options{Limit: limit - 1}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("one byte over: %v", err)
+	}
+}
+
+func TestPosterRejectsUserinfo(t *testing.T) {
+	c := onviftest.New(t)
+	c.SnapshotURI = "http://operator:" + testPassword + "@" + c.Host() + "/snapshot.jpg"
+	_, err := Poster(t.Context(), Credentials{Host: c.Host()}, Options{})
+	if !errors.Is(err, ErrOffHost) || c.Count("SnapshotGET") != 0 || strings.Contains(Describe(err), testPassword) {
+		t.Fatalf("snapshot with credentials: %v", Describe(err))
+	}
+}
