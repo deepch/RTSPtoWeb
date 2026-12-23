@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"github.com/deepch/onvif"
-	"github.com/deepch/onvif/schema"
-	"github.com/deepch/onvif/svc/ptz"
 )
 
 type Command struct {
@@ -33,7 +31,8 @@ func Control(ctx context.Context, c Credentials, o Options, cmd Command) (map[st
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	s, base, err := connect(ctx, c, o)
+	// PTZ profile selection includes all profiles, even beyond the editor limit.
+	s, base, err := connect(ctx, c, o, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +42,6 @@ func Control(ctx context.Context, c Credentials, o Options, cmd Command) (map[st
 		return nil, ErrOffHost
 	}
 	choices := map[string]string{}
-	profile := schema.ReferenceToken(cmd.Profile)
 	switch cmd.Action {
 	case "profiles":
 		profiles, err := mediaProfiles(ctx, s, base)
@@ -54,38 +52,14 @@ func Control(ctx context.Context, c Credentials, o Options, cmd Command) (map[st
 			choices[p.Token] = p.Name
 		}
 	case "stop":
-		_, err = ptz.Stop(ctx, s, ptz.StopRequest{ProfileToken: profile})
-	case "presets", "goto":
-		list, e := ptz.GetPresets(ctx, s, ptz.GetPresetsRequest{ProfileToken: profile})
-		if e != nil {
-			return nil, e
-		}
-		for _, p := range list.Preset {
-			if p.Token == nil {
-				continue
-			}
-			name := string(*p.Token)
-			if p.Name != nil {
-				name = string(*p.Name)
-			}
-			choices[string(*p.Token)] = name
-		}
-		if cmd.Action == "goto" {
-			if _, ok := choices[cmd.Preset]; !ok {
-				return nil, errors.New("unknown preset")
-			}
-			_, err = ptz.GotoPreset(ctx, s, ptz.GotoPresetRequest{ProfileToken: profile, PresetToken: schema.ReferenceToken(cmd.Preset)})
-		}
+		err = s.Stop(ctx, cmd.Profile)
+	case "presets":
+		choices, err = s.Presets(ctx, cmd.Profile)
+	case "goto":
+		choices, err = s.GotoPresetWithPresets(ctx, cmd.Profile, cmd.Preset)
 	default:
 		d := directions[cmd.Action]
-		velocity := schema.PTZSpeed{}
-		if d[2] != 0 {
-			velocity.Zoom = &schema.Vector1D{X: d[2]}
-		} else {
-			velocity.PanTilt = &schema.Vector2D{X: &d[0], Y: &d[1]}
-		}
-		timeout := "PT1S"
-		_, err = ptz.ContinuousMove(ctx, s, ptz.ContinuousMoveRequest{ProfileToken: profile, Velocity: velocity, Timeout: &timeout})
+		err = s.Move(ctx, cmd.Profile, d[0], d[1], d[2], time.Second)
 	}
 	return choices, err
 }

@@ -381,3 +381,25 @@ func TestDiscoveryCancellation(t *testing.T) {
 		t.Fatal("discovery continued after cancellation")
 	}
 }
+
+func TestPosterSnapshotURIErrors(t *testing.T) {
+	for _, tc := range []struct{ name, uri, want string }{
+		{"blank", "  ", "camera returned an empty snapshot URI"},
+		{"malformed", "http://operator:secret@CAMERA/%zz?token=private", onvif.ErrOffHost.Error()},
+		{"unsupported scheme", "rtsp://operator:secret@CAMERA/private", onvif.ErrOffHost.Error()},
+		{"userinfo", "http://operator:secret@CAMERA/private", onvif.ErrOffHost.Error()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := onviftest.New(t)
+			c.SnapshotURI = strings.Replace(tc.uri, "CAMERA", c.Host(), 1)
+			e := newEnv(t, onvifConfig(c.Host(), ""))
+			got := e.do("GET", "/stream/cam/channel/0/poster.jpg", "")
+			if st, p := envelope(t, got); got.code != http.StatusBadGateway || st != 0 || p != tc.want {
+				t.Fatalf("unexpected camera error response: HTTP %d, status %d", got.code, st)
+			}
+			if c.Count("GetSnapshotUri") != 1 || c.Count("SnapshotGET") != 0 {
+				t.Fatal("unexpected snapshot requests")
+			}
+		})
+	}
+}

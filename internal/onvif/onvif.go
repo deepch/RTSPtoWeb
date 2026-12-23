@@ -1,34 +1,16 @@
-// Package onvif is the thin ONVIF layer of RTSPtoWeb over
-// github.com/deepch/onvif (f3212ff): WS-Discovery of cameras on the LAN,
-// the media profiles and stream URIs of one camera (to fill a channel URL)
-// and a JPEG poster from the camera's own snapshot URI (no decoding).
-//
-// Taken from the onvif sample: discover.go is tools/ui discover.go
-// (discoverCameras, prefix filter, mergeCameras, scope name);
-// DeviceEndpoint is tools/ui endpoint.go deviceEndpoint; Profiles follows
-// examples/connect (Open, Connect, Profiles, Stream); Poster follows
-// tools/ui poster.go (GetSnapshotUri of the first profile, then
-// Session.Snapshot of snapshot.go). The adaptation: credentials come from
-// the channel's onvif section, user information in URLs is refused, the
-// snapshot URI must be on the configured host (no SSRF to other hosts),
-// every call has a timeout and every answer a size limit, and the poster
-// must be a JPEG.
+// Package onvif adapts camera discovery, media profiles, JPEG posters
+// and PTZ commands to the RTSPtoWeb API.
 package onvif
 
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/deepch/onvif"
-	"github.com/deepch/onvif/schema"
-	"github.com/deepch/onvif/svc/media"
-	"github.com/deepch/onvif/svc/media2"
 )
 
 // Defaults of Options.
@@ -58,8 +40,6 @@ var (
 	ErrTooLarge = errors.New("camera answer is larger than the limit")
 	// ErrNotAuthorized means the camera refused the credentials.
 	ErrNotAuthorized = onvif.ErrNotAuthorized
-
-	errNoSnapshotURI = errors.New("camera returned an empty snapshot URI")
 )
 
 // Camera credentials: the device host and the ONVIF user.
@@ -154,7 +134,7 @@ func SameHost(a, b string) bool {
 func Profiles(ctx context.Context, c Credentials, o Options) ([]Profile, error) {
 	ctx, cancel := context.WithTimeout(ctx, o.timeout())
 	defer cancel()
-	s, base, err := connect(ctx, c, o)
+	s, base, err := connect(ctx, c, o, maxProfiles)
 	if err != nil {
 		return nil, err
 	}
@@ -162,9 +142,6 @@ func Profiles(ctx context.Context, c Credentials, o Options) ([]Profile, error) 
 	profiles, err := mediaProfiles(ctx, s, base)
 	if err != nil {
 		return nil, err
-	}
-	if len(profiles) > maxProfiles {
-		profiles = profiles[:maxProfiles]
 	}
 	out := make([]Profile, 0, len(profiles))
 	for _, p := range profiles {
@@ -190,7 +167,7 @@ func Profiles(ctx context.Context, c Credentials, o Options) ([]Profile, error) 
 func Poster(ctx context.Context, c Credentials, o Options) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, o.timeout())
 	defer cancel()
-	s, base, err := connect(ctx, c, o)
+	s, base, err := connect(ctx, c, o, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -199,19 +176,15 @@ func Poster(ctx context.Context, c Credentials, o Options) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	uri, err := snapshotURI(ctx, s, profiles[0])
+	image, kind, err := s.SnapshotForProfile(ctx, profiles[0])
 	if err != nil {
+		switch {
+		case errors.Is(err, onvif.ErrSnapshotTooLarge):
+			return nil, ErrTooLarge
+		case errors.Is(err, onvif.ErrDestination), errors.Is(err, onvif.ErrInvalidSnapshotURI):
+			return nil, ErrOffHost
+		}
 		return nil, err
-	}
-	if !onHost(uri, base) {
-		return nil, ErrOffHost
-	}
-	image, kind, err := s.Snapshot(ctx, uri)
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(image)) > o.limit() {
-		return nil, ErrTooLarge
 	}
 	if kind != "image/jpeg" {
 		return nil, ErrNotJPEG
@@ -238,7 +211,7 @@ func mediaProfiles(ctx context.Context, s *onvif.Session, base *url.URL) ([]onvi
 }
 
 // connect opens and connects a session to the device endpoint of c.Host.
-func connect(ctx context.Context, c Credentials, o Options) (*onvif.Session, *url.URL, error) {
+func connect(ctx context.Context, c Credentials, o Options, profileLimit int) (*onvif.Session, *url.URL, error) {
 	endpoint, err := DeviceEndpoint(c.Host)
 	if err != nil {
 		return nil, nil, err
@@ -251,12 +224,19 @@ func connect(ctx context.Context, c Credentials, o Options) (*onvif.Session, *ur
 	if next == nil {
 		next = defaultTransport
 	}
-	client := &http.Client{Transport: limitTransport{next: next, limit: o.limit()}}
+	client := &http.Client{Transport: next}
 	s, err := onvif.Open(onvif.Config{
 		Endpoint: endpoint,
 		Username: c.User,
 		Password: c.Password,
-	}, onvif.WithTimeout(o.timeout()), onvif.WithHTTPClient(client))
+	},
+		onvif.WithTimeout(o.timeout()),
+		onvif.WithHTTPClient(client),
+		onvif.WithMaxResponseSize(min(o.limit(), onvif.DefaultMaxResponseSize)),
+		onvif.WithSnapshotLimit(o.limit()),
+		onvif.WithProfileLimit(profileLimit),
+		onvif.WithDestinationPolicy(func(u *url.URL) bool { return allowedDestination(u, base) }),
+	)
 	if err != nil {
 		return nil, nil, ErrBadHost
 	}
@@ -271,34 +251,12 @@ func connect(ctx context.Context, c Credentials, o Options) (*onvif.Session, *ur
 // base. The port may differ: cameras serve snapshots on other ports.
 func onHost(raw string, base *url.URL) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return false
-	}
-	return u.Hostname() != "" && strings.EqualFold(u.Hostname(), base.Hostname())
+	return err == nil && allowedDestination(u, base)
 }
 
-// snapshotURI asks the profile's own media service for the snapshot URI
-// (tools/ui poster.go).
-func snapshotURI(ctx context.Context, s *onvif.Session, p onvif.Profile) (string, error) {
-	var uri string
-	if p.Service == onvif.NamespaceMedia2 {
-		resp, err := media2.GetSnapshotUri(ctx, s, media2.GetSnapshotUriRequest{ProfileToken: schema.ReferenceToken(p.Token)})
-		if err != nil {
-			return "", err
-		}
-		uri = resp.Uri
-	} else {
-		resp, err := media.GetSnapshotUri(ctx, s, media.GetSnapshotUriRequest{ProfileToken: schema.ReferenceToken(p.Token)})
-		if err != nil {
-			return "", err
-		}
-		uri = resp.MediaUri.Uri
-	}
-	uri = strings.TrimSpace(uri)
-	if uri == "" {
-		return "", errNoSnapshotURI
-	}
-	return uri, nil
+func allowedDestination(u, base *url.URL) bool {
+	return u.User == nil && (u.Scheme == "http" || u.Scheme == "https") &&
+		strings.EqualFold(u.Hostname(), base.Hostname())
 }
 
 var defaultTransport = func() http.RoundTripper {
@@ -307,27 +265,6 @@ var defaultTransport = func() http.RoundTripper {
 	}
 	return http.DefaultTransport
 }()
-
-// limitTransport stops every answer one byte past limit, the same way
-// limitedTransport of the library's snapshot.go does with its own limit.
-type limitTransport struct {
-	next  http.RoundTripper
-	limit int64
-}
-
-func (t limitTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := t.next.RoundTrip(req)
-	if err != nil || resp.Body == nil {
-		return resp, err
-	}
-	resp.Body = limitedBody{Reader: io.LimitReader(resp.Body, t.limit+1), Closer: resp.Body}
-	return resp, nil
-}
-
-type limitedBody struct {
-	io.Reader
-	io.Closer
-}
 
 // Describe maps an error of this package to a short text that is safe to
 // return to a client: no URL, no camera answer, no password.
@@ -339,21 +276,16 @@ func Describe(err error) string {
 		return "camera refused the credentials"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "camera did not answer in time"
-	case errors.Is(err, ErrOffHost), errors.Is(err, ErrNoProfiles), errors.Is(err, ErrNotJPEG), errors.Is(err, ErrTooLarge), errors.Is(err, errNoSnapshotURI):
-		return unwrapText(err)
-	case errors.Is(err, onvif.ErrNotImage):
+	case errors.Is(err, ErrOffHost), errors.Is(err, onvif.ErrDestination):
+		return ErrOffHost.Error()
+	case errors.Is(err, onvif.ErrEmptySnapshotURI):
+		return "camera returned an empty snapshot URI"
+	case errors.Is(err, ErrNoProfiles):
+		return ErrNoProfiles.Error()
+	case errors.Is(err, ErrNotJPEG), errors.Is(err, onvif.ErrNotImage):
 		return ErrNotJPEG.Error()
-	case errors.Is(err, onvif.ErrSnapshotTooLarge):
+	case errors.Is(err, ErrTooLarge), errors.Is(err, onvif.ErrSnapshotTooLarge), errors.Is(err, onvif.ErrResponseTooLarge):
 		return ErrTooLarge.Error()
 	}
 	return "camera request failed"
-}
-
-func unwrapText(err error) string {
-	for _, known := range []error{ErrOffHost, ErrNoProfiles, ErrNotJPEG, ErrTooLarge, errNoSnapshotURI} {
-		if errors.Is(err, known) {
-			return known.Error()
-		}
-	}
-	return fmt.Sprint(err)
 }
