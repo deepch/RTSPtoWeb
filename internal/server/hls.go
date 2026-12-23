@@ -147,8 +147,26 @@ func (s *Server) hlsMedia(ss *sessions, minSegments int) http.HandlerFunc {
 			rec.copyTo(w)
 			return
 		}
+		if file != "index.m3u8" {
+			w = liveMediaWriter{w}
+		}
 		m.ServeHTTP(w, r2)
 	}
+}
+
+// A codec change replaces the muxer and reuses init.mp4 and numbered
+// media URLs. Override the muxer's cache lifetime before committing the
+// response so a player retry cannot mix files from different muxers.
+type liveMediaWriter struct{ http.ResponseWriter }
+
+func (w liveMediaWriter) WriteHeader(code int) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w liveMediaWriter) Write(data []byte) (int, error) {
+	w.Header().Set("Cache-Control", "no-store")
+	return w.ResponseWriter.Write(data)
 }
 
 // uriAttr is a URI attribute of a playlist tag (EXT-X-MAP, EXT-X-PART,

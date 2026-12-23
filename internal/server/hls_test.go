@@ -207,12 +207,12 @@ func TestHLS(t *testing.T) {
 			t.Fatalf("%s: first playlist has %d segments:\n%s", cam, len(segs), pl.body)
 		}
 		init := e.do("GET", base+"init.mp4", "")
-		if init.code != http.StatusOK || !strings.Contains(init.body[:16], "ftyp") {
+		if init.code != http.StatusOK || init.header.Get("Cache-Control") != "no-store" || !strings.Contains(init.body[:16], "ftyp") {
 			t.Fatalf("%s init.mp4: %d", cam, init.code)
 		}
 		for _, seg := range segs {
 			got := e.do("GET", base+seg, "")
-			if got.code != http.StatusOK || got.header.Get("Content-Type") != "video/mp4" || !strings.Contains(got.body, "moof") {
+			if got.code != http.StatusOK || got.header.Get("Cache-Control") != "no-store" || got.header.Get("Content-Type") != "video/mp4" || !strings.Contains(got.body, "moof") {
 				t.Fatalf("%s %s: %d", cam, seg, got.code)
 			}
 		}
@@ -278,14 +278,14 @@ func TestHLSLL(t *testing.T) {
 			t.Errorf("no %q in\n%s", want, pl.body)
 		}
 	}
-	if init := e.do("GET", base+"init.mp4", ""); init.code != http.StatusOK || !strings.Contains(init.body[:16], "ftyp") {
+	if init := e.do("GET", base+"init.mp4", ""); init.code != http.StatusOK || init.header.Get("Cache-Control") != "no-store" || !strings.Contains(init.body[:16], "ftyp") {
 		t.Fatalf("init.mp4: %d", init.code)
 	}
 	parts := partRe.FindAllString(pl.body, -1)
 	if len(parts) == 0 {
 		t.Fatalf("no parts in\n%s", pl.body)
 	}
-	if got := e.do("GET", base+parts[0], ""); got.code != http.StatusOK || !strings.Contains(got.body, "moof") {
+	if got := e.do("GET", base+parts[0], ""); got.code != http.StatusOK || got.header.Get("Cache-Control") != "no-store" || !strings.Contains(got.body, "moof") {
 		t.Fatalf("%s: %d", parts[0], got.code)
 	}
 	segs := segRe.FindAllStringSubmatch(pl.body, -1)
