@@ -8,9 +8,9 @@ require (
 	github.com/coder/websocket v1.8.17
 	github.com/deepch/onvif v0.6.0
 	github.com/deepch/vdk v0.0.36
-	github.com/pion/ice/v4 v4.4.10
+	github.com/pion/ice/v4 v4.4.11
 	github.com/pion/stun/v4 v4.0.1
-	github.com/pion/webrtc/v4 v4.2.30
+	github.com/pion/webrtc/v4 v4.2.31
 	github.com/urfave/cli/v2 v2.27.7
 	golang.org/x/crypto v0.62.0
 )
