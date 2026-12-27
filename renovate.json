@@ -1,15 +1,89 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Source: github.com/deepch/RTSPtoWebRTC renovate.json @ 46e6452",
-  "extends": ["config:recommended"],
-  "dependencyDashboard": {"enabled": true, "autoclose": true},
+  "extends": [
+    "config:recommended"
+  ],
+  "dependencyDashboard": {
+    "enabled": true,
+    "autoclose": true
+  },
   "packageRules": [
     {
       "description": "Keep the CLI on the imported v2 API until its entry point migrates",
-      "matchManagers": ["gomod"],
-      "matchPackageNames": ["github.com/urfave/cli/v2"],
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "github.com/urfave/cli/v2"
+      ],
       "allowedVersions": "<3.0.0"
+    },
+    {
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "Go modules (non-major)"
+    },
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "GitHub Actions (non-major)"
+    },
+    {
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "Docker base images (non-major)"
+    },
+    {
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": null,
+      "automerge": false
+    },
+    {
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchCurrentVersion": "/^v?0\\./",
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "groupName": null
     }
   ],
-  "postUpdateOptions": ["gomodTidy"]
+  "postUpdateOptions": [
+    "gomodTidy"
+  ],
+  "automerge": false,
+  "separateMajorMinor": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "groupName": null,
+    "automerge": false
+  }
 }
