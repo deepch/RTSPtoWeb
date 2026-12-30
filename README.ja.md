@@ -1,6 +1,8 @@
-[English](README.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · **日本語** · [Deutsch](README.de.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · **日本語** · [Deutsch](README.de.md) · [Français](README.fr.md)
 
 # RTSPtoWeb
+
+[![Go 1.26.10](https://img.shields.io/badge/Go-1.26.10-00ADD8?logo=go&logoColor=white)](go.mod) [![GitHub release](https://img.shields.io/github/v/release/deepch/RTSPtoWeb)](https://github.com/deepch/RTSPtoWeb/releases)
 
 ブラウザーで IP カメラの映像を確認できます。単一の Go バイナリに UI を内蔵し、元の映像と音声を WebRTC、MSE、HLS、LL-HLS で配信します。
 
@@ -10,7 +12,7 @@
   <img src="doc/img/mobile-player.jpg" alt="スマートフォンの WebRTC 再生" width="22%">
 </p>
 
-> [#645](https://github.com/deepch/RTSPtoWeb/pull/645) のリファクタリング版のプレビューです。画面例は統合ビルドで撮影しました。ONVIF には [#638](https://github.com/deepch/RTSPtoWeb/pull/638)、RTMP 送信には [#639](https://github.com/deepch/RTSPtoWeb/pull/639) が必要です。リリース済みのイメージとは異なる場合があります。
+> ソースコードと画面例 · [master @ 45b03f8](https://github.com/deepch/RTSPtoWeb/tree/45b03f85154e9d9e2d1efced25b54a05995c3112) · [リリースのソース v3.1.2](https://github.com/deepch/RTSPtoWeb/releases/tag/v3.1.2)
 
 - **Live** — タイルを選んで一覧から別のカメラを指定します。他の映像は再生を続けます。チャンネルとプロトコルもタイルごとに切り替えられます。
 - **Multiview** — タイルの位置やサイズを調整し、このブラウザーに名前を付けてレイアウトを保存できます。カメラ単位の全画面表示も可能です。
@@ -26,12 +28,18 @@
 Go 1.26.10 以上が必要です。このバージョンのディレクトリで新しいローカルファイルを使って実行します。カメラがなくても起動できます。
 
 ```bash
-mkdir -m 700 ../camera-config &&
+(
+set -e
+mkdir -m 700 ../camera-config
 cat > ../camera-config/config.json <<'JSON'
 {"server":{"http_port":"127.0.0.1:8083","http_demo":true,"ice_servers":[]},"streams":{}}
 JSON
-go run ./cmd/rtsptoweb -config ../camera-config/config.json
+go run ./cmd/rtsptoweb --check --config ../camera-config/config.json &&
+go run ./cmd/rtsptoweb --config ../camera-config/config.json
+)
 ```
+
+[ローカルテスト配信](doc/guide.md#first-run-without-a-camera) · `rtsp://127.0.0.1:19554/demo`
 
 <http://127.0.0.1:8083/> — **Add camera** を開き、RTSP URL を入力して保存します。まず H.264 をお試しください。この例では認証を使用しないため、ループバックに限定してください。
 
@@ -42,6 +50,16 @@ docker build -t rtsptoweb:local .
 docker run --rm --network host --user "$(id -u):$(id -g)" \
   -v "$PWD/../camera-config:/config" rtsptoweb:local
 ```
+
+### [Docker Compose](compose.yaml)
+
+先に既存のサーバーを停止してください。Compose は HTTP を 127.0.0.1:8083 に公開し、独立した名前付きボリュームを使用します。WebRTC では ICE の接続も確認してください。
+
+```bash
+docker compose up --build -d
+```
+
+<http://127.0.0.1:8083/> · `docker compose down`
 
 ## 仕組み
 
@@ -73,7 +91,7 @@ flowchart LR
     "gate": {
       "name": "Gate",
       "channels": {
-        "0": {"url": "rtsp://192.0.2.10/live", "on_demand": true}
+        "0": {"url": "rtsp://127.0.0.1:19554/demo", "on_demand": true}
       }
     }
   }
@@ -117,6 +135,8 @@ curl -fsS http://127.0.0.1:8083/streams
 
 トランスコードと RTSP 出力には対応していません。再生はブラウザーのコーデックに依存します。HLS は WebRTC より多くの映像をバッファーします。キーフレーム間隔を短くすると再生開始が早まります。
 
+[トラブルシューティング](doc/guide.md#troubleshooting) · 再生が止まる場合は、配信元のコーデック、キーフレーム、ICE 候補を確認してください。
+
 ## 開発
 
 ```bash
@@ -126,6 +146,8 @@ bin/rtsptoweb --version
 go vet ./...
 go test -race ./...
 ```
+
+[RTSPtoWebRTC](https://github.com/deepch/RTSPtoWebRTC) · [vdk](https://github.com/deepch/vdk) · [onvif](https://github.com/deepch/onvif)
 
 ## ライセンス
 

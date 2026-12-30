@@ -1,6 +1,8 @@
-[English](README.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · **Русский** · [Português (Brasil)](README.pt-BR.md) · [日本語](README.ja.md) · [Deutsch](README.de.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · **Русский** · [Português (Brasil)](README.pt-BR.md) · [日本語](README.ja.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
 # RTSPtoWeb
+
+[![Go 1.26.10](https://img.shields.io/badge/Go-1.26.10-00ADD8?logo=go&logoColor=white)](go.mod) [![GitHub release](https://img.shields.io/github/v/release/deepch/RTSPtoWeb)](https://github.com/deepch/RTSPtoWeb/releases)
 
 Смотрите IP-камеры в браузере. В один исполняемый файл на Go встроен веб-интерфейс и сервер, который передаёт исходные дорожки через WebRTC, MSE, HLS или LL-HLS.
 
@@ -10,7 +12,7 @@
   <img src="doc/img/mobile-player.jpg" alt="WebRTC на телефоне" width="22%">
 </p>
 
-> Здесь описана предварительная версия из [#645](https://github.com/deepch/RTSPtoWeb/pull/645). Снимки сделаны на общей сборке. Для ONVIF нужен [#638](https://github.com/deepch/RTSPtoWeb/pull/638), для отправки RTMP — [#639](https://github.com/deepch/RTSPtoWeb/pull/639). В выпущенных образах возможны отличия.
+> Исходный код и снимки экрана · [master @ 45b03f8](https://github.com/deepch/RTSPtoWeb/tree/45b03f85154e9d9e2d1efced25b54a05995c3112) · [Исходники релиза v3.1.2](https://github.com/deepch/RTSPtoWeb/releases/tag/v3.1.2)
 
 - **Live** — Выберите плитку и нажмите на другую камеру в списке. Остальные продолжат играть. Канал и протокол тоже меняются только в выбранной плитке.
 - **Multiview** — Перемещайте плитки, меняйте их размер, сохраняйте раскладки под именем в этом браузере и открывайте одну камеру на весь экран.
@@ -26,12 +28,18 @@
 Нужен Go 1.26.10 или новее. Выполните команды в каталоге этой версии с новым локальным файлом. Для первого запуска камера не нужна.
 
 ```bash
-mkdir -m 700 ../camera-config &&
+(
+set -e
+mkdir -m 700 ../camera-config
 cat > ../camera-config/config.json <<'JSON'
 {"server":{"http_port":"127.0.0.1:8083","http_demo":true,"ice_servers":[]},"streams":{}}
 JSON
-go run ./cmd/rtsptoweb -config ../camera-config/config.json
+go run ./cmd/rtsptoweb --check --config ../camera-config/config.json &&
+go run ./cmd/rtsptoweb --config ../camera-config/config.json
+)
 ```
+
+[Локальный тестовый поток](doc/guide.md#first-run-without-a-camera) · `rtsp://127.0.0.1:19554/demo`
 
 <http://127.0.0.1:8083/> — Откройте **Add camera**, вставьте RTSP-адрес и сохраните. Начните с H.264. В примере нет авторизации, оставьте его на петлевом интерфейсе.
 
@@ -42,6 +50,16 @@ docker build -t rtsptoweb:local .
 docker run --rm --network host --user "$(id -u):$(id -g)" \
   -v "$PWD/../camera-config:/config" rtsptoweb:local
 ```
+
+### [Docker Compose](compose.yaml)
+
+Сначала остановите предыдущий сервер. Compose публикует HTTP на 127.0.0.1:8083 и использует отдельные именованные тома. Для WebRTC проверьте также доступность ICE.
+
+```bash
+docker compose up --build -d
+```
+
+<http://127.0.0.1:8083/> · `docker compose down`
 
 ## Как это работает
 
@@ -73,7 +91,7 @@ flowchart LR
     "gate": {
       "name": "Gate",
       "channels": {
-        "0": {"url": "rtsp://192.0.2.10/live", "on_demand": true}
+        "0": {"url": "rtsp://127.0.0.1:19554/demo", "on_demand": true}
       }
     }
   }
@@ -117,6 +135,8 @@ curl -fsS http://127.0.0.1:8083/streams
 
 Перекодирования и выхода RTSP нет. Воспроизведение зависит от кодеков браузера. HLS буферизует больше видео, чем WebRTC. Сократите интервал между ключевыми кадрами для быстрого старта.
 
+[Диагностика](doc/guide.md#troubleshooting) · Если видео зависает, проверьте кодек источника, ключевые кадры и адреса ICE.
+
 ## Разработка
 
 ```bash
@@ -126,6 +146,8 @@ bin/rtsptoweb --version
 go vet ./...
 go test -race ./...
 ```
+
+[RTSPtoWebRTC](https://github.com/deepch/RTSPtoWebRTC) · [vdk](https://github.com/deepch/vdk) · [onvif](https://github.com/deepch/onvif)
 
 ## Лицензия
 

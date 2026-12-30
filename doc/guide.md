@@ -4,7 +4,7 @@
 
 ## Install
 
-This guide follows master after [the dashboard and server update](https://github.com/deepch/RTSPtoWeb/pull/648). Released images may differ.
+This guide follows `master`. For [v3.1.2](https://github.com/deepch/RTSPtoWeb/releases/tag/v3.1.2), use the [guide at that tag](https://github.com/deepch/RTSPtoWeb/blob/v3.1.2/doc/guide.md).
 
 ```bash
 git clone https://github.com/deepch/RTSPtoWeb
@@ -82,7 +82,7 @@ Each stream is a named camera with a map of string channel IDs. Use channel `0` 
 | RTMP, RTMPS | Supply an existing URL such as `rtmp://host/app/stream`. The server reads it as a client. It does not accept incoming publishes. |
 | SRT, DVRIP | Configure the source URL in the file. See [dialer selection](../internal/source/dial.go). |
 | ONVIF | Open [Discover cameras](#discover-cameras) or enter the device address manually. Choose the main profile and an optional sub profile before saving. |
-| Outbound RTMP | With [#639](https://github.com/deepch/RTSPtoWeb/pull/639), save the channel first. Open RTMP push in Edit camera and add a trusted destination. Treat its stream key as a password. |
+| Outbound RTMP | Save the channel first. Open RTMP push in Edit camera and add a trusted destination. Treat its stream key as a password. |
 
 Under Advanced, `retry_seconds` controls the reconnect delay and `packet_timeout_seconds` controls source silence. `max_viewers` caps viewers. Zero inherits defaults. Top-level `channel_defaults` fills empty names and URLs and zero numeric values. Boolean defaults such as `udp` and `on_demand` combine with the channel using logical OR. Set `audio` to true for audio. Avoid enabling `debug` on real credentials.
 
@@ -117,7 +117,7 @@ Embed a single player with `?embed=1` as in the [README](../README.md#api). Use 
 
 Run `docker compose up --build -d` and open <http://127.0.0.1:8083/>. Compose publishes HTTP to loopback and keeps configuration, recordings and the certificate cache in named volumes. Use `docker compose down` to stop without removing data. Do not mount a private configuration inside the Docker build context. Build from a clean checkout. Use a separate config directory for credentials.
 
-Stop the native process before reusing its ports. The [Linux command](../README.md#quick-start) uses host networking. With [#635](https://github.com/deepch/RTSPtoWeb/pull/635) the container runs as UID and GID 65532. Give that identity access to a dedicated copy of the config directory and existing recording and certificate volumes. Check ownership before switching. Atomic saves need directory write permission. Mount the directory rather than an individual file.
+Stop the native process before reusing its ports. The [Linux command](../README.md#quick-start) uses host networking. By default the container runs as UID and GID 65532. Give that identity access to a dedicated copy of the config directory and existing recording and certificate volumes. Check ownership before switching. Atomic saves need directory write permission. Mount the directory rather than an individual file.
 
 For a bridge network set `http_port` to `:8083` inside the container. Publish only to localhost for local HTTP tests. A loopback camera inside a container refers to that container. Use a reachable camera address.
 

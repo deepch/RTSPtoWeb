@@ -1,6 +1,8 @@
-[English](README.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [日本語](README.ja.md) · **Deutsch**
+[English](README.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [日本語](README.ja.md) · **Deutsch** · [Français](README.fr.md)
 
 # RTSPtoWeb
+
+[![Go 1.26.10](https://img.shields.io/badge/Go-1.26.10-00ADD8?logo=go&logoColor=white)](go.mod) [![GitHub release](https://img.shields.io/github/v/release/deepch/RTSPtoWeb)](https://github.com/deepch/RTSPtoWeb/releases)
 
 IP-Kameras im Browser ansehen. Eine einzige Go-Binärdatei enthält die Oberfläche und verteilt die Originalspuren über WebRTC, MSE, HLS oder LL-HLS.
 
@@ -10,7 +12,7 @@ IP-Kameras im Browser ansehen. Eine einzige Go-Binärdatei enthält die Oberflä
   <img src="doc/img/mobile-player.jpg" alt="WebRTC auf dem Smartphone" width="22%">
 </p>
 
-> Vorschau der Überarbeitung in [#645](https://github.com/deepch/RTSPtoWeb/pull/645). Die Bilder stammen aus einem gemeinsamen Build. ONVIF braucht [#638](https://github.com/deepch/RTSPtoWeb/pull/638), die RTMP-Ausgabe braucht [#639](https://github.com/deepch/RTSPtoWeb/pull/639). Veröffentlichte Images können abweichen.
+> Quellcode und Bildschirmfotos · [master @ 45b03f8](https://github.com/deepch/RTSPtoWeb/tree/45b03f85154e9d9e2d1efced25b54a05995c3112) · [Quellcode der Version v3.1.2](https://github.com/deepch/RTSPtoWeb/releases/tag/v3.1.2)
 
 - **Live** — Wähle eine Kachel und dann eine andere Kamera aus der Liste. Die übrigen Bilder laufen weiter. Kanal und Protokoll lassen sich pro Kachel wechseln.
 - **Multiview** — Verschiebe die Kacheln, passe ihre Größe an, speichere benannte Ansichten in diesem Browser und öffne einzelne Kameras im Vollbild.
@@ -26,12 +28,18 @@ IP-Kameras im Browser ansehen. Eine einzige Go-Binärdatei enthält die Oberflä
 Verwende Go ab 1.26.10. Führe die Befehle im Verzeichnis dieser Version mit einer neuen lokalen Datei aus. Das Beispiel startet ohne Kamera.
 
 ```bash
-mkdir -m 700 ../camera-config &&
+(
+set -e
+mkdir -m 700 ../camera-config
 cat > ../camera-config/config.json <<'JSON'
 {"server":{"http_port":"127.0.0.1:8083","http_demo":true,"ice_servers":[]},"streams":{}}
 JSON
-go run ./cmd/rtsptoweb -config ../camera-config/config.json
+go run ./cmd/rtsptoweb --check --config ../camera-config/config.json &&
+go run ./cmd/rtsptoweb --config ../camera-config/config.json
+)
 ```
+
+[Lokaler Teststream](doc/guide.md#first-run-without-a-camera) · `rtsp://127.0.0.1:19554/demo`
 
 <http://127.0.0.1:8083/> — Öffne **Add camera**, gib die RTSP-Adresse ein und speichere sie. Beginne mit H.264. Beschränke dieses Beispiel ohne Anmeldung auf die Loopback-Schnittstelle.
 
@@ -42,6 +50,16 @@ docker build -t rtsptoweb:local .
 docker run --rm --network host --user "$(id -u):$(id -g)" \
   -v "$PWD/../camera-config:/config" rtsptoweb:local
 ```
+
+### [Docker Compose](compose.yaml)
+
+Stoppen Sie zuerst den bisherigen Server. Compose veröffentlicht HTTP auf 127.0.0.1:8083 und verwendet separate benannte Volumes. Prüfen Sie für WebRTC auch die ICE-Verbindung.
+
+```bash
+docker compose up --build -d
+```
+
+<http://127.0.0.1:8083/> · `docker compose down`
 
 ## Funktionsweise
 
@@ -73,7 +91,7 @@ Ersetze die Beispieladresse durch die deiner Kamera. Eine leere ICE-Liste deakti
     "gate": {
       "name": "Gate",
       "channels": {
-        "0": {"url": "rtsp://192.0.2.10/live", "on_demand": true}
+        "0": {"url": "rtsp://127.0.0.1:19554/demo", "on_demand": true}
       }
     }
   }
@@ -117,6 +135,8 @@ curl -fsS http://127.0.0.1:8083/streams
 
 Keine Transkodierung oder RTSP-Ausgabe. Die Wiedergabe hängt von den Browser-Codecs ab. HLS puffert mehr Video als WebRTC. Kürzere Schlüsselbildintervalle verkürzen die Startzeit.
 
+[Fehlersuche](doc/guide.md#troubleshooting) · Falls die Wiedergabe stockt, prüfen Sie den Quellcodec, die Schlüsselbilder und die ICE-Kandidaten.
+
 ## Entwicklung
 
 ```bash
@@ -126,6 +146,8 @@ bin/rtsptoweb --version
 go vet ./...
 go test -race ./...
 ```
+
+[RTSPtoWebRTC](https://github.com/deepch/RTSPtoWebRTC) · [vdk](https://github.com/deepch/vdk) · [onvif](https://github.com/deepch/onvif)
 
 ## Lizenz
 

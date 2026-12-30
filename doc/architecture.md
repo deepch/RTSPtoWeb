@@ -65,4 +65,4 @@ WebRTC uses an SDP exchange instead. Once the peer connects it subscribes to the
 
 HTTP carries management requests, playlists, segments and signalling. MSE upgrades to a WebSocket. WebRTC negotiates its own media path using ICE. The fixed port multiplexes UDP and ICE-TCP. The browser does not receive saved TURN credentials.
 
-The combined build also uses deepch/onvif for device operations in [#638](https://github.com/deepch/RTSPtoWeb/pull/638). Profile selection supplies a source URL. The media path still uses the normal channel. [#639](https://github.com/deepch/RTSPtoWeb/pull/639) adds outbound RTMP subscribers with independent target state.
+The server uses [deepch/onvif](https://github.com/deepch/onvif) for device operations. Profile selection supplies a source URL. The media path still uses the normal channel. Outbound RTMP subscribers keep independent state per target.
