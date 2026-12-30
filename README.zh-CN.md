@@ -1,6 +1,8 @@
-[English](README.md) · **简体中文** · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [日本語](README.ja.md) · [Deutsch](README.de.md)
+[English](README.md) · **简体中文** · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [日本語](README.ja.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
 # RTSPtoWeb
+
+[![Go 1.26.10](https://img.shields.io/badge/Go-1.26.10-00ADD8?logo=go&logoColor=white)](go.mod) [![GitHub release](https://img.shields.io/github/v/release/deepch/RTSPtoWeb)](https://github.com/deepch/RTSPtoWeb/releases)
 
 在浏览器中查看网络摄像机。一个 Go 可执行文件内置网页界面，通过 WebRTC、MSE、HLS 或 LL-HLS 分发摄像机的原始音视频。
 
@@ -10,7 +12,7 @@
   <img src="doc/img/mobile-player.jpg" alt="手机上的 WebRTC 播放器" width="22%">
 </p>
 
-> 这里介绍 [#645](https://github.com/deepch/RTSPtoWeb/pull/645) 的重构预览版。截图来自集成构建。ONVIF 依赖 [#638](https://github.com/deepch/RTSPtoWeb/pull/638)，RTMP 推流依赖 [#639](https://github.com/deepch/RTSPtoWeb/pull/639)。已发布的镜像可能有所不同。
+> 源代码和截图 · [master @ 45b03f8](https://github.com/deepch/RTSPtoWeb/tree/45b03f85154e9d9e2d1efced25b54a05995c3112) · [发布版源码 v3.1.2](https://github.com/deepch/RTSPtoWeb/releases/tag/v3.1.2)
 
 - **Live** — 先选中画面，再从列表中选择其他摄像机。其余画面继续播放。也可以单独切换该画面的通道或协议。
 - **Multiview** — 拖动和缩放画面，在当前浏览器中保存命名视图，或全屏查看单台摄像机。
@@ -26,12 +28,18 @@
 需要 Go 1.26.10 或更高版本。在当前检出的目录中使用新的本地文件启动。示例无需摄像机即可运行。
 
 ```bash
-mkdir -m 700 ../camera-config &&
+(
+set -e
+mkdir -m 700 ../camera-config
 cat > ../camera-config/config.json <<'JSON'
 {"server":{"http_port":"127.0.0.1:8083","http_demo":true,"ice_servers":[]},"streams":{}}
 JSON
-go run ./cmd/rtsptoweb -config ../camera-config/config.json
+go run ./cmd/rtsptoweb --check --config ../camera-config/config.json &&
+go run ./cmd/rtsptoweb --config ../camera-config/config.json
+)
 ```
+
+[本地测试流](doc/guide.md#first-run-without-a-camera) · `rtsp://127.0.0.1:19554/demo`
 
 <http://127.0.0.1:8083/> — 打开 **Add camera**，输入 RTSP 地址并保存。建议先用 H.264。此示例没有身份验证，仅限本机回环地址。
 
@@ -42,6 +50,16 @@ docker build -t rtsptoweb:local .
 docker run --rm --network host --user "$(id -u):$(id -g)" \
   -v "$PWD/../camera-config:/config" rtsptoweb:local
 ```
+
+### [Docker Compose](compose.yaml)
+
+请先停止之前的服务器。Compose 在 127.0.0.1:8083 上发布 HTTP 服务，使用独立的命名卷。使用 WebRTC 时还应检查 ICE 连通性。
+
+```bash
+docker compose up --build -d
+```
+
+<http://127.0.0.1:8083/> · `docker compose down`
 
 ## 工作原理
 
@@ -73,7 +91,7 @@ flowchart LR
     "gate": {
       "name": "Gate",
       "channels": {
-        "0": {"url": "rtsp://192.0.2.10/live", "on_demand": true}
+        "0": {"url": "rtsp://127.0.0.1:19554/demo", "on_demand": true}
       }
     }
   }
@@ -117,6 +135,8 @@ curl -fsS http://127.0.0.1:8083/streams
 
 不转码，也不提供 RTSP 输出。播放取决于浏览器支持的编解码器。HLS 比 WebRTC 缓冲更多视频。缩短关键帧间隔可加快启动。
 
+[故障排除](doc/guide.md#troubleshooting) · 播放卡顿时，请检查源编码、关键帧和 ICE 候选地址。
+
 ## 开发
 
 ```bash
@@ -126,6 +146,8 @@ bin/rtsptoweb --version
 go vet ./...
 go test -race ./...
 ```
+
+[RTSPtoWebRTC](https://github.com/deepch/RTSPtoWebRTC) · [vdk](https://github.com/deepch/vdk) · [onvif](https://github.com/deepch/onvif)
 
 ## 许可证
 

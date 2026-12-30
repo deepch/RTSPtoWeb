@@ -1,6 +1,8 @@
-**English** · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [日本語](README.ja.md) · [Deutsch](README.de.md)
+**English** · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [日本語](README.ja.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
 # RTSPtoWeb
+
+[![Go 1.26.10](https://img.shields.io/badge/Go-1.26.10-00ADD8?logo=go&logoColor=white)](go.mod) [![GitHub release](https://img.shields.io/github/v/release/deepch/RTSPtoWeb)](https://github.com/deepch/RTSPtoWeb/releases)
 
 Watch IP cameras in a browser. One Go binary serves the UI and delivers the original camera tracks over WebRTC, MSE, HLS or LL-HLS.
 
@@ -10,7 +12,7 @@ Watch IP cameras in a browser. One Go binary serves the UI and delivers the orig
   <img src="doc/img/mobile-player.jpg" alt="WebRTC on a phone" width="22%">
 </p>
 
-> Preview of the refactor in [#645](https://github.com/deepch/RTSPtoWeb/pull/645). The screenshots use a combined build. ONVIF requires [#638](https://github.com/deepch/RTSPtoWeb/pull/638) and outbound RTMP requires [#639](https://github.com/deepch/RTSPtoWeb/pull/639). Released images may differ.
+> Source and screenshots · [master @ 45b03f8](https://github.com/deepch/RTSPtoWeb/tree/45b03f85154e9d9e2d1efced25b54a05995c3112) · [Release source v3.1.2](https://github.com/deepch/RTSPtoWeb/releases/tag/v3.1.2)
 
 - **Live** — Select a tile, then choose another camera from the list. Other feeds keep playing. Change the channel or protocol for just that tile.
 - **Multiview** — Resize and move tiles, save named views in this browser and open a single camera full screen.
@@ -26,12 +28,18 @@ Watch IP cameras in a browser. One Go binary serves the UI and delivers the orig
 Use Go 1.26.10 or later. Run from this checkout with a new local file. The example starts without a camera.
 
 ```bash
-mkdir -m 700 ../camera-config &&
+(
+set -e
+mkdir -m 700 ../camera-config
 cat > ../camera-config/config.json <<'JSON'
 {"server":{"http_port":"127.0.0.1:8083","http_demo":true,"ice_servers":[]},"streams":{}}
 JSON
-go run ./cmd/rtsptoweb -config ../camera-config/config.json
+go run ./cmd/rtsptoweb --check --config ../camera-config/config.json &&
+go run ./cmd/rtsptoweb --config ../camera-config/config.json
+)
 ```
+
+[Local test stream](doc/guide.md#first-run-without-a-camera) · `rtsp://127.0.0.1:19554/demo`
 
 <http://127.0.0.1:8083/> — Open **Add camera**, enter your RTSP URL and save. Start with H.264. Keep this unauthenticated example on loopback.
 
@@ -42,6 +50,16 @@ docker build -t rtsptoweb:local .
 docker run --rm --network host --user "$(id -u):$(id -g)" \
   -v "$PWD/../camera-config:/config" rtsptoweb:local
 ```
+
+### [Docker Compose](compose.yaml)
+
+Stop the previous server first. Compose publishes HTTP on 127.0.0.1:8083 and uses separate named volumes. For WebRTC, also check ICE connectivity.
+
+```bash
+docker compose up --build -d
+```
+
+<http://127.0.0.1:8083/> · `docker compose down`
 
 ## How it works
 
@@ -73,7 +91,7 @@ Replace the example address with your camera. An empty ICE list disables externa
     "gate": {
       "name": "Gate",
       "channels": {
-        "0": {"url": "rtsp://192.0.2.10/live", "on_demand": true}
+        "0": {"url": "rtsp://127.0.0.1:19554/demo", "on_demand": true}
       }
     }
   }
@@ -117,6 +135,8 @@ curl -fsS http://127.0.0.1:8083/streams
 
 No transcoding or RTSP output. Playback depends on browser codecs. HLS buffers more video than WebRTC. Shorter keyframe intervals reduce startup delay.
 
+[Troubleshooting](doc/guide.md#troubleshooting) · If playback stalls, check the source codec, keyframes and ICE candidates.
+
 ## Development
 
 ```bash
@@ -126,6 +146,8 @@ bin/rtsptoweb --version
 go vet ./...
 go test -race ./...
 ```
+
+[RTSPtoWebRTC](https://github.com/deepch/RTSPtoWebRTC) · [vdk](https://github.com/deepch/vdk) · [onvif](https://github.com/deepch/onvif)
 
 ## License
 

@@ -44,10 +44,10 @@ Use `S=/stream/{uuid}` and `C=/stream/{uuid}/channel/{channel}`. Substitute the 
 | GET | `S/info`, `C/info` | Configuration and runtime state |
 | GET | `C/codec` | Wait for track metadata |
 | POST | `S/add`, `S/edit` | Full stream including channels |
-| POST | `C/add`, `C/edit` | One channel object, e.g. `{"url":"rtsp://192.0.2.10/live","on_demand":true}` |
+| POST | `C/add`, `C/edit` | One channel object, e.g. `{"url":"rtsp://127.0.0.1:19554/demo","on_demand":true}` |
 | GET | `S/reload`, `C/reload` | Reconnect without saving |
 | DELETE | `S/delete`, `C/delete` | Remove the stream or channel |
-| POST | `/streams/multi/control/add` | `{"streams":{"gate":{"channels":{"0":{"url":"rtsp://192.0.2.10/live"}}}}}` |
+| POST | `/streams/multi/control/add` | `{"streams":{"gate":{"channels":{"0":{"url":"rtsp://127.0.0.1:19554/demo"}}}}}` |
 | POST | `/streams/multi/control/delete` | Array of IDs, e.g. `["gate"]` |
 
 Stream edit replaces the entire channel map. Omitted channels disappear. Returning an unchanged masked password retains the stored password. Batch responses include per-stream results. Inspect each result even on HTTP 200.
@@ -61,7 +61,7 @@ Stream edit replaces the entire channel map. Omitted channels disappear. Returni
 | GET with WebSocket upgrade | `C/mse` | Binary codec message, initialization segment, fMP4 fragments |
 | POST | `C/webrtc` | Form field `data` contains base64 SDP offer, response is raw base64 SDP answer |
 | GET | `C/save/mp4/fragment/10s` | Start a recording in save/ and return `await save started` |
-| GET | `C/poster.jpg` | JPEG from a configured ONVIF camera with #638 |
+| GET | `C/poster.jpg` | JPEG from a configured ONVIF camera |
 
 For MSE, check the first byte for 9. Decode the rest as the codec string for a video/mp4 SourceBuffer. Queue later messages in order and wait for updateend between appends. Use wss on HTTPS. For WebRTC the browser offers receive-only tracks. See the [actual browser implementation](../web/static/js/app.js).
 
@@ -84,7 +84,7 @@ Restart manually. See [settings and password semantics](server-settings.md).
 
 ## ONVIF and RTMP push
 
-The combined build includes [#638](https://github.com/deepch/RTSPtoWeb/pull/638) and [#639](https://github.com/deepch/RTSPtoWeb/pull/639). On authorized networks only, POST `/onvif/discover` with `{}` to [discover devices](guide.md#discover-cameras). Both Basic Auth credentials must be configured. Cross-site browser searches return 403. A concurrent search returns 429. Cancel by aborting the request. Each result includes a name and address, with optional `model`, `endpoint`, `xaddr` and `added` fields. POST `/onvif/profiles` with host, user and password to request profiles and RTSP URIs. Send credentials only over a protected connection.
+On authorized networks only, POST `/onvif/discover` with `{}` to [discover devices](guide.md#discover-cameras). Both Basic Auth credentials must be configured. Cross-site browser searches return 403. A concurrent search returns 429. Cancel by aborting the request. Each result includes a name and address, with optional `model`, `endpoint`, `xaddr` and `added` fields. POST `/onvif/profiles` with host, user and password to request profiles and RTSP URIs. Send credentials only over a protected connection.
 
 GET `C/push` lists indexed targets. POST `C/push/add` or `C/push/{index}/edit` with `{"url":"rtmps://example.org/app/key","audio":"auto"}`. DELETE `C/push/{index}/delete` removes one. Re-read indices after removal. A masked key returned unchanged retains the original. Audio modes are auto (AAC or silence), camera (camera AAC only), silent and none. Targets keep on-demand sources connected. Inspect status.state, bytes and bitrate for each target.
 
