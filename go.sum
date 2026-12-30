@@ -4,12 +4,14 @@ github.com/cpuguy83/go-md2man/v2 v2.0.7 h1:zbFlGlXEAKlwXpmvle3d8Oe3YnkKIK4xSRTd3
 github.com/cpuguy83/go-md2man/v2 v2.0.7/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
 github.com/datarhei/gosrt v0.14.0 h1:SDj+hBtiaUf3fRsz7ZK0nQenAnfTSo5GLopKd9YyI5k=
 github.com/datarhei/gosrt v0.14.0/go.mod h1:KcSQcBYo0njTRDAXDRsUv+3/oFes5CiNE/b5Nkb24EY=
-github.com/deepch/onvif v0.6.0 h1:CPvq9BCHSR0hdp8TG0bPXtOrelSocxkGHxb/Tn0Bv20=
-github.com/deepch/onvif v0.6.0/go.mod h1:bkPfF/3kJiVlxDnRplC808rxQUaOYvISJk0fzvjaeYo=
+github.com/deepch/onvif v0.7.0 h1:H0C2I0PBFe1JGDJLC1R4AgrBD0Lftdx8zfcozPuIKr8=
+github.com/deepch/onvif v0.7.0/go.mod h1:Pet0T4MYgpKYPdLe1qQHn5gQv7kr5rjkXU1Oh6c6FSM=
 github.com/deepch/vdk v0.0.36 h1:Zpxo/PCw7+x94G/DbiytLSR6HjmgWiE6JzKPzOLAySQ=
 github.com/deepch/vdk v0.0.36/go.mod h1:6AyFK4rZsOr1Ynf95SWAmFpLMVehlAKqGDDGEDTQZQ8=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
 github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
+github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
+github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
 github.com/pion/datachannel v1.6.4 h1:yFynqnFQ2Z+R01+kJmcU6SAMemRst972ZjKJVtb8/4Y=
 github.com/pion/datachannel v1.6.4/go.mod h1:AyOmAGX4Y8UHfhGTXwL5bwpIfCD2GPxfm2+h00WJ7nQ=
 github.com/pion/dtls/v3 v3.1.16 h1:xZgZsNO24nM3wNGHvmKCt/6J6nwy6KORjFY0YlQGDdA=
